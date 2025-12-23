@@ -37,17 +37,32 @@ export const Fonts = Platform.select({
     rounded: 'ui-rounded',
     /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
+    /** Arabic fonts - iOS supports Arabic well with system fonts */
+    arabic: 'system',
+    arabicBold: 'system',
+    arabicSemiBold: 'system',
+    arabicMedium: 'system',
   },
   default: {
     sans: 'normal',
     serif: 'serif',
     rounded: 'normal',
     mono: 'monospace',
+    /** Arabic fonts - Android supports Arabic well with system fonts */
+    arabic: 'sans-serif',
+    arabicBold: 'sans-serif',
+    arabicSemiBold: 'sans-serif',
+    arabicMedium: 'sans-serif',
   },
   web: {
     sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
     serif: "Georgia, 'Times New Roman', serif",
     rounded: "'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif",
     mono: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+    /** Arabic fonts - Web with good Arabic support */
+    arabic: "'Cairo', 'Noto Sans Arabic', 'Segoe UI', 'Tahoma', 'Arial', sans-serif",
+    arabicBold: "'Cairo', 'Noto Sans Arabic', 'Segoe UI', 'Tahoma', 'Arial', sans-serif",
+    arabicSemiBold: "'Cairo', 'Noto Sans Arabic', 'Segoe UI', 'Tahoma', 'Arial', sans-serif",
+    arabicMedium: "'Cairo', 'Noto Sans Arabic', 'Segoe UI', 'Tahoma', 'Arial', sans-serif",
   },
 });
