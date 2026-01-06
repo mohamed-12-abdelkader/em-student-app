@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
@@ -72,7 +72,7 @@ export const registerForPushNotificationsAsync = async (): Promise<string | null
     const tokenResult = await Notifications.getExpoPushTokenAsync({ projectId });
     const token = tokenResult.data;
     console.log('Expo push token registered:', token);
-    await AsyncStorage.setItem(EXPO_PUSH_TOKEN_KEY, token);
+    await storage.setItem(EXPO_PUSH_TOKEN_KEY, token);
     return token;
   } catch (error) {
     if (error?.message?.includes('MISSING_INSTANCEID_SERVICE')) {
@@ -93,8 +93,8 @@ export const syncPushTokenWithServer = async () => {
     }
 
     const [userString, storedToken] = await Promise.all([
-      AsyncStorage.getItem('user'),
-      AsyncStorage.getItem(EXPO_PUSH_TOKEN_KEY),
+      storage.getItem('user'),
+      storage.getItem(EXPO_PUSH_TOKEN_KEY),
     ]);
 
     if (!userString) {
@@ -116,7 +116,7 @@ export const syncPushTokenWithServer = async () => {
     }
 
     const signature = `${user.id}:${token}`;
-    const lastSignature = await AsyncStorage.getItem(LAST_SYNC_SIGNATURE_KEY);
+    const lastSignature = await storage.getItem(LAST_SYNC_SIGNATURE_KEY);
     if (lastSignature === signature) {
       return;
     }
@@ -126,7 +126,7 @@ export const syncPushTokenWithServer = async () => {
       device_platform: Platform.OS,
     });
 
-    await AsyncStorage.setItem(LAST_SYNC_SIGNATURE_KEY, signature);
+    await storage.setItem(LAST_SYNC_SIGNATURE_KEY, signature);
   } catch (error) {
     console.error('Failed to sync push token with server:', error);
   }

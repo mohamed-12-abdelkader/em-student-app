@@ -1,10 +1,12 @@
 import { UserSidebar } from '@/components/user-sidebar';
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useTheme } from '@/contexts/ThemeContext';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
 import { subscribeScrollProgress } from '@/utils/scroll-progress';
+import storage from '@/utils/storage';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,16 +21,21 @@ import {
 } from 'react-native';
 
 interface NotificationItem {
-  id: number;
+  id: number | string;
   title: string;
   message: string;
   type: string;
+  notification_type?: string;
   created_at: string;
   is_read: boolean;
   course_id?: number;
   course_title?: string;
   group_name?: string;
   sender_name?: string;
+  sender_id?: number;
+  sender_avatar?: string;
+  chat_group_id?: number;
+  unread_count?: number;
   social_reaction_type?: string;
   metadata?: {
     last_message?: string;
@@ -45,6 +52,9 @@ const MESSAGE_NOTIFICATION_TYPES = [
 export function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
+  const { theme, toggleTheme } = useTheme();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userName, setUserName] = useState<string>('');
   const [sidebarVisible, setSidebarVisible] = useState(false);
@@ -57,22 +67,49 @@ export function Navbar() {
   const [hasFetchedNotifications, setHasFetchedNotifications] = useState(false);
   const [messagesModalVisible, setMessagesModalVisible] = useState(false);
   const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
+  const [messageNotifications, setMessageNotifications] = useState<NotificationItem[]>([]);
+  const [messageNotificationsLoading, setMessageNotificationsLoading] = useState(false);
+  const [messageNotificationsError, setMessageNotificationsError] = useState<string | null>(null);
+  const [messageUnreadCount, setMessageUnreadCount] = useState(0);
+  const [hasFetchedMessageNotifications, setHasFetchedMessageNotifications] = useState(false);
   const lastFetchTimeRef = useRef(0);
   const fetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
+  const messageLastFetchTimeRef = useRef(0);
+  const messageFetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isFetchingMessageRef = useRef(false);
   const [scrollProgress, setScrollProgressState] = useState(0);
 
+  const lastPathnameRef = useRef<string | null>(null);
+  const userRef = useRef(user);
+  const tokenRef = useRef(token);
+  const hasFetchedNotificationsRef = useRef(hasFetchedNotifications);
+  const routerRef = useRef(router);
+  
   useEffect(() => {
-    checkUserStatus();
-    const interval = setInterval(checkUserStatus, 1000);
-    return () => clearInterval(interval);
-  }, []);
+    routerRef.current = router;
+  }, [router]);
+  
+  useEffect(() => {
+    userRef.current = user;
+    tokenRef.current = token;
+    hasFetchedNotificationsRef.current = hasFetchedNotifications;
+  }, [user, token, hasFetchedNotifications]);
+  
+  // Update user/token state on navigation changes (avoids 1s polling)
+  useEffect(() => {
+    // Only check if pathname actually changed
+    if (lastPathnameRef.current !== pathname) {
+      lastPathnameRef.current = pathname;
+      checkUserStatus();
+    }
+  }, [pathname]);
 
   const checkUserStatus = async () => {
     try {
       const [userValue, tokenValue] = await Promise.all([
-        AsyncStorage.getItem('user'),
-        AsyncStorage.getItem('token'),
+        storage.getItem('user'),
+        storage.getItem('token'),
       ]);
 
       if (userValue && tokenValue) {
@@ -99,7 +136,9 @@ export function Navbar() {
   };
 
   const performFetch = useCallback(async () => {
-    if (!user || !token) return;
+    const currentUser = userRef.current;
+    const currentToken = tokenRef.current;
+    if (!currentUser || !currentToken) return;
     try {
       isFetchingRef.current = true;
       setNotificationsLoading(true);
@@ -107,8 +146,10 @@ export function Navbar() {
 
       const response = await baseUrl.get('api/notifications/');
       const list: NotificationItem[] = response.data?.notifications ?? [];
-      setNotifications(list);
-      const unread = list.filter((notif) => !notif.is_read).length;
+      // Filter out message notifications (they come from separate API)
+      const otherNotifications = list.filter((notif) => !isMessageNotification(notif.type));
+      setNotifications(otherNotifications);
+      const unread = otherNotifications.filter((notif) => !notif.is_read).length;
       setUnreadCount(unread);
     } catch (error: any) {
       console.error('Error fetching notifications:', error);
@@ -121,20 +162,22 @@ export function Navbar() {
         error?.response?.data?.message === 'Session expired or replaced'
       ) {
         try {
-          await AsyncStorage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
+          await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
         } catch {}
-        router.replace('/login');
+        routerRef.current.replace('/login');
       }
     } finally {
       isFetchingRef.current = false;
       setNotificationsLoading(false);
       setHasFetchedNotifications(true);
     }
-  }, [router, token, user]);
+  }, []); // Remove dependencies to prevent infinite loops
 
   const fetchNotifications = useCallback(
     async (forceRefresh = false) => {
-      if (!user || !token) return;
+      const currentUser = userRef.current;
+      const currentToken = tokenRef.current;
+      if (!currentUser || !currentToken) return;
 
       const now = Date.now();
       const timeSinceLastFetch = now - lastFetchTimeRef.current;
@@ -163,14 +206,101 @@ export function Navbar() {
         fetchTimeoutRef.current = setTimeout(triggerFetch, 120);
       }
     },
-    [performFetch, token, user]
+    [performFetch] // Remove token and user from dependencies
+  );
+
+  // Fetch message notifications from new API
+  const performMessageFetch = useCallback(async () => {
+    const currentUser = userRef.current;
+    const currentToken = tokenRef.current;
+    if (!currentUser || !currentToken) return;
+    try {
+      isFetchingMessageRef.current = true;
+      setMessageNotificationsLoading(true);
+      setMessageNotificationsError(null);
+
+      const response = await baseUrl.get('api/notifications/messages', {
+        params: { limit: 20, offset: 0 },
+      });
+      const list: NotificationItem[] = response.data?.notifications ?? [];
+      setMessageNotifications(list);
+      // Calculate unread count from unread_count field or is_read
+      const unread = list.reduce((sum, notif) => {
+        if (notif.unread_count) {
+          return sum + notif.unread_count;
+        }
+        return notif.is_read ? sum : sum + 1;
+      }, 0);
+      setMessageUnreadCount(unread);
+    } catch (error: any) {
+      console.error('Error fetching message notifications:', error);
+      setMessageNotifications([]);
+      setMessageUnreadCount(0);
+      setMessageNotificationsError('حدث خطأ في تحميل رسائل الإشعارات');
+
+      if (
+        error?.sessionExpired ||
+        error?.response?.data?.message === 'Session expired or replaced'
+      ) {
+        try {
+          await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
+        } catch {}
+        routerRef.current.replace('/login');
+      }
+    } finally {
+      isFetchingMessageRef.current = false;
+      setMessageNotificationsLoading(false);
+      setHasFetchedMessageNotifications(true);
+    }
+  }, []); // Remove dependencies to prevent loops
+
+  const fetchMessageNotifications = useCallback(
+    async (forceRefresh = false) => {
+      const currentUser = userRef.current;
+      const currentToken = tokenRef.current;
+      if (!currentUser || !currentToken) return;
+
+      const now = Date.now();
+      const timeSinceLastFetch = now - messageLastFetchTimeRef.current;
+
+      if (!forceRefresh && timeSinceLastFetch < 2000) {
+        return;
+      }
+
+      if (messageFetchTimeoutRef.current) {
+        clearTimeout(messageFetchTimeoutRef.current);
+        messageFetchTimeoutRef.current = null;
+      }
+
+      if (isFetchingMessageRef.current && !forceRefresh) {
+        return;
+      }
+
+      const triggerFetch = async () => {
+        messageLastFetchTimeRef.current = Date.now();
+        await performMessageFetch();
+      };
+
+      if (forceRefresh) {
+        await triggerFetch();
+      } else {
+        messageFetchTimeoutRef.current = setTimeout(triggerFetch, 120);
+      }
+    },
+    [performMessageFetch] // Remove token and user from dependencies
   );
 
   useEffect(() => {
     if (user && token && !hasFetchedNotifications) {
-      fetchNotifications();
+      // Use a small delay to prevent multiple calls
+      const timeoutId = setTimeout(() => {
+        if (userRef.current && tokenRef.current && !hasFetchedNotificationsRef.current) {
+          fetchNotifications();
+        }
+      }, 100);
+      return () => clearTimeout(timeoutId);
     }
-  }, [user, token, hasFetchedNotifications, fetchNotifications]);
+  }, [user, token, hasFetchedNotifications]); // Remove fetchNotifications from dependencies
 
   useEffect(() => {
     return () => {
@@ -274,13 +404,14 @@ export function Navbar() {
       case 'teacher_message':
       case 'student_message':
       case 'group_message':
-        return '/profile';
+        // Navigate to messages page for message notifications
+        return '/messages';
       default:
         return '/(tabs)/index';
     }
   };
 
-  const markAsRead = useCallback(async (notificationId: number) => {
+  const markAsRead = useCallback(async (notificationId: number | string) => {
     try {
       await baseUrl.put(`api/notifications/${notificationId}/read`);
       setNotifications((prev) =>
@@ -288,7 +419,13 @@ export function Navbar() {
           notif.id === notificationId ? { ...notif, is_read: true } : notif
         )
       );
+      setMessageNotifications((prev) =>
+        prev.map((notif) =>
+          notif.id === notificationId ? { ...notif, is_read: true, unread_count: 0 } : notif
+        )
+      );
       setUnreadCount((prev) => Math.max(0, prev - 1));
+      setMessageUnreadCount((prev) => Math.max(0, prev - 1));
     } catch (error) {
       console.error('Error marking notification as read:', error);
     }
@@ -327,8 +464,8 @@ export function Navbar() {
         key={`${source}-${notification.id}`}
         style={[
           styles.notificationCard,
-          isUnread && styles.notificationCardUnread,
-          index < total - 1 && styles.notificationCardDivider,
+          isUnread && { backgroundColor: colors.cardBackground },
+          index < total - 1 && { borderBottomWidth: 1, borderBottomColor: colors.cardBorder },
         ]}
         activeOpacity={0.85}
         onPress={() => handleNotificationPress(notification, source)}
@@ -337,22 +474,43 @@ export function Navbar() {
           <MaterialCommunityIcons name={getNotificationIcon(notification)} size={22} color={color} />
         </View>
         <View style={styles.notificationContent}>
-          <Text style={styles.notificationTitle}>{notification.title}</Text>
-          <Text style={styles.notificationMessage} numberOfLines={3}>
+          <Text style={[styles.notificationTitle, { color: colors.text }]}>{notification.title}</Text>
+          <Text style={[styles.notificationMessage, { color: colors.secondary }]} numberOfLines={3}>
             {notification.message}
           </Text>
           {isMessageNotification(notification.type) && (
             <View style={styles.notificationMeta}>
-              {notification.group_name && (
-                <View style={[styles.badge, styles.badgeSuccess]}>
-                  <Text style={styles.badgeText}>المجموعة: {notification.group_name}</Text>
+              {notification.sender_name && (
+                <View style={styles.senderInfo}>
+                  {notification.sender_avatar ? (
+                    <Image
+                      source={{ uri: notification.sender_avatar }}
+                      style={styles.senderAvatar}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <View style={[styles.senderAvatar, styles.senderAvatarPlaceholder]}>
+                      <Text style={styles.senderAvatarText}>
+                        {notification.sender_name?.[0]?.toUpperCase() || '?'}
+                      </Text>
+                    </View>
+                  )}
+                  <Text style={[styles.metaText, { color: colors.secondary }]}>
+                    من: {notification.sender_name}
+                  </Text>
                 </View>
               )}
-              {notification.sender_name && (
-                <Text style={styles.metaText}>من: {notification.sender_name}</Text>
+              {notification.unread_count && notification.unread_count > 0 && (
+                <View style={[styles.badge, styles.badgeSuccess]}>
+                  <Text style={styles.badgeText}>
+                    {notification.unread_count} رسالة غير مقروءة
+                  </Text>
+                </View>
               )}
-              {notification.metadata?.last_message && (
-                <Text style={styles.metaQuote}>"{notification.metadata.last_message}"</Text>
+              {notification.message && (
+                <Text style={[styles.metaQuote, { color: colors.secondary }]}>
+                  "{notification.message}"
+                </Text>
               )}
             </View>
           )}
@@ -404,25 +562,26 @@ export function Navbar() {
                 </View>
               )}
             </View>
-            <Text style={styles.timestamp}>{formatNotificationDate(notification.created_at)}</Text>
+            <Text style={[styles.timestamp, { color: colors.secondary }]}>{formatNotificationDate(notification.created_at)}</Text>
           </View>
         </View>
       </TouchableOpacity>
     );
   };
 
-  const messageNotifications = notifications.filter((notif) => isMessageNotification(notif.type));
+  // Use separate message notifications from new API (already in state)
+  // messageNotifications and messageUnreadCount are already defined as state variables above
   const otherNotifications = notifications.filter((notif) => !isMessageNotification(notif.type));
-  const messageUnreadCount = messageNotifications.filter((notif) => !notif.is_read).length;
-  const otherUnreadCount = Math.max(unreadCount - messageUnreadCount, 0);
+  const otherUnreadCount = unreadCount;
 
-  // Hide navbar on support page
-  if (pathname === '/support') {
+  // Hide navbar on support, messages, video, ai-learning and stream routes
+  const hideOnRoutes = ['/support', '/messages', '/video', '/ai-learning', '/stream', '/chat'];
+  if (hideOnRoutes.some((path) => pathname?.startsWith(path))) {
     return null;
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.cardBackground }]}>
       <View style={styles.content}>
         {/* Logo */}
         <TouchableOpacity
@@ -441,13 +600,13 @@ export function Navbar() {
         {!isLoggedIn ? (
           <View style={styles.buttonsContainer}>
             <TouchableOpacity
-              style={styles.loginButton}
+              style={[styles.loginButton, { borderColor: colors.primary }]}
               onPress={() => {
                 router.push('/login');
               }}
               activeOpacity={0.8}
             >
-              <Text style={styles.loginButtonText}>تسجيل الدخول</Text>
+              <Text style={[styles.loginButtonText, { color: colors.primary }]}>تسجيل الدخول</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -462,16 +621,29 @@ export function Navbar() {
           </View>
         ) : (
           <View style={styles.loggedInActions}>
+            {/* Theme Toggle Button */}
             <TouchableOpacity
-              style={styles.iconButton}
-              onPress={() => setSidebarVisible(true)}
+              style={[styles.iconButton, { backgroundColor: colors.inputBackground }]}
+              onPress={toggleTheme}
               activeOpacity={0.8}
             >
-              <MaterialIcons name="menu" size={24} color="#1E88E5" />
+              <MaterialIcons 
+                name={theme === 'dark' ? 'light-mode' : 'dark-mode'} 
+                size={24} 
+                color={theme === 'dark' ? '#FBBF24' : colors.text} 
+              />
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.iconButton}
+              style={[styles.iconButton, { backgroundColor: colors.inputBackground }]}
+              onPress={() => setSidebarVisible(true)}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="menu" size={24} color={colors.primary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.iconButton, { backgroundColor: colors.inputBackground }]}
               onPress={() => {
                 setNotificationsModalVisible(true);
                 fetchNotifications(true);
@@ -489,14 +661,14 @@ export function Navbar() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.iconButton}
+              style={[styles.iconButton, { backgroundColor: colors.inputBackground }]}
               onPress={() => {
                 setMessagesModalVisible(true);
-                fetchNotifications(true);
+                fetchMessageNotifications(true);
               }}
               activeOpacity={0.8}
             >
-              <MaterialIcons name="chat-bubble-outline" size={24} color="#1E88E5" />
+              <MaterialIcons name="chat-bubble-outline" size={24} color={colors.primary} />
               {messageUnreadCount > 0 && (
                 <View style={[styles.unreadBadge, styles.unreadBadgeSuccess]}>
                   <Text style={styles.unreadBadgeText}>
@@ -508,11 +680,11 @@ export function Navbar() {
           </View>
         )}
       </View>
-      <View style={styles.progressBarTrack}>
-        <View style={[styles.progressBarFill, { width: `${scrollProgress * 100}%` }]} />
+      <View style={[styles.progressBarTrack, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD' }]}>
+        <View style={[styles.progressBarFill, { width: `${scrollProgress * 100}%`, backgroundColor: colors.primary }]} />
       </View>
-      <View style={styles.progressBarTrack}>
-        <View style={[styles.progressBarFill, { width: `${scrollProgress * 100}%` }]} />
+      <View style={[styles.progressBarTrack, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD' }]}>
+        <View style={[styles.progressBarFill, { width: `${scrollProgress * 100}%`, backgroundColor: colors.primary }]} />
       </View>
       <UserSidebar
         visible={sidebarVisible}
@@ -532,25 +704,25 @@ export function Navbar() {
             onPress={() => setMessagesModalVisible(false)}
           />
           <View style={styles.popoverWrapper}>
-            <View style={styles.popoverCard}>
+            <View style={[styles.popoverCard, { backgroundColor: colors.cardBackground }]}>
               <View style={styles.popoverHeader}>
                 <View style={[styles.headerIcon, { backgroundColor: '#43A047' }]}>
                   <MaterialIcons name="chat" size={18} color="#FFFFFF" />
                 </View>
                 <View style={styles.headerTextWrapper}>
-                  <Text style={styles.popoverTitle}>الرسائل</Text>
-                  <Text style={styles.popoverSubtitle}>
+                  <Text style={[styles.popoverTitle, { color: colors.text }]}>الرسائل</Text>
+                  <Text style={[styles.popoverSubtitle, { color: colors.secondary }]}>
                     {messageUnreadCount > 0
                       ? `${messageUnreadCount} رسالة جديدة`
                       : 'لا توجد رسائل جديدة'}
                   </Text>
                 </View>
                 <TouchableOpacity onPress={() => setMessagesModalVisible(false)}>
-                  <MaterialIcons name="close" size={20} color="#94A3B8" />
+                  <MaterialIcons name="close" size={20} color={colors.secondary} />
                 </TouchableOpacity>
               </View>
-              <View style={styles.popoverBody}>
-                {notificationsLoading ? (
+              <View style={[styles.popoverBody, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
+                {messageNotificationsLoading ? (
                   <View style={styles.loadingState}>
                     <ActivityIndicator size="small" color="#1E88E5" />
                     <Text style={styles.loadingStateText}>جاري تحميل الرسائل...</Text>
@@ -563,24 +735,24 @@ export function Navbar() {
                   </ScrollView>
                 ) : (
                   <View style={styles.emptyState}>
-                    <View style={[styles.emptyIcon, { backgroundColor: '#E8F5E9' }]}>
+                    <View style={[styles.emptyIcon, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E8F5E9' }]}>
                       <MaterialIcons name="chat-bubble" size={28} color="#43A047" />
                     </View>
-                    <Text style={styles.emptyTitle}>لا توجد رسائل جديدة</Text>
-                    <Text style={styles.emptyText}>ستظهر رسائلك الجديدة هنا عند وصولها</Text>
+                    <Text style={[styles.emptyTitle, { color: colors.text }]}>لا توجد رسائل جديدة</Text>
+                    <Text style={[styles.emptyText, { color: colors.secondary }]}>ستظهر رسائلك الجديدة هنا عند وصولها</Text>
                   </View>
                 )}
-                {notificationsError && (
-                  <Text style={styles.errorNote}>{notificationsError}</Text>
+                {messageNotificationsError && (
+                  <Text style={styles.errorNote}>{messageNotificationsError}</Text>
                 )}
               </View>
               <View style={styles.popoverFooter}>
                 <TouchableOpacity
                   style={[styles.refreshButton, { backgroundColor: '#43A047' }]}
-                  onPress={() => fetchNotifications(true)}
-                  disabled={notificationsLoading}
+                  onPress={() => fetchMessageNotifications(true)}
+                  disabled={messageNotificationsLoading}
                 >
-                  {notificationsLoading ? (
+                  {messageNotificationsLoading ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <MaterialIcons name="refresh" size={18} color="#FFFFFF" />
@@ -606,24 +778,24 @@ export function Navbar() {
             onPress={() => setNotificationsModalVisible(false)}
           />
           <View style={styles.popoverWrapper}>
-            <View style={styles.popoverCard}>
+            <View style={[styles.popoverCard, { backgroundColor: colors.cardBackground }]}>
               <View style={styles.popoverHeader}>
-                <View style={[styles.headerIcon, { backgroundColor: '#1E88E5' }]}>
+                <View style={[styles.headerIcon, { backgroundColor: colors.primary }]}>
                   <MaterialIcons name="notifications" size={18} color="#FFFFFF" />
                 </View>
                 <View style={styles.headerTextWrapper}>
-                  <Text style={styles.popoverTitle}>الإشعارات</Text>
-                  <Text style={styles.popoverSubtitle}>
+                  <Text style={[styles.popoverTitle, { color: colors.text }]}>الإشعارات</Text>
+                  <Text style={[styles.popoverSubtitle, { color: colors.secondary }]}>
                     {otherUnreadCount > 0
                       ? `${otherUnreadCount} إشعار جديد`
                       : 'لا توجد إشعارات جديدة'}
                   </Text>
                 </View>
                 <TouchableOpacity onPress={() => setNotificationsModalVisible(false)}>
-                  <MaterialIcons name="close" size={20} color="#94A3B8" />
+                  <MaterialIcons name="close" size={20} color={colors.secondary} />
                 </TouchableOpacity>
               </View>
-              <View style={styles.popoverBody}>
+              <View style={[styles.popoverBody, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
                 {notificationsLoading ? (
                   <View style={styles.loadingState}>
                     <ActivityIndicator size="small" color="#1E88E5" />
@@ -642,11 +814,11 @@ export function Navbar() {
                   </ScrollView>
                 ) : (
                   <View style={styles.emptyState}>
-                    <View style={[styles.emptyIcon, { backgroundColor: '#E3F2FD' }]}>
-                      <MaterialIcons name="notifications-none" size={28} color="#1E88E5" />
+                    <View style={[styles.emptyIcon, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD' }]}>
+                      <MaterialIcons name="notifications-none" size={28} color={colors.primary} />
                     </View>
-                    <Text style={styles.emptyTitle}>لا توجد إشعارات جديدة</Text>
-                    <Text style={styles.emptyText}>ستظهر إشعاراتك المهمة هنا</Text>
+                    <Text style={[styles.emptyTitle, { color: colors.text }]}>لا توجد إشعارات جديدة</Text>
+                    <Text style={[styles.emptyText, { color: colors.secondary }]}>ستظهر إشعاراتك المهمة هنا</Text>
                   </View>
                 )}
                 {notificationsError && (
@@ -677,17 +849,14 @@ export function Navbar() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FFFFFF',
     elevation: 3,
     zIndex: 1000,
   },
   progressBarTrack: {
     height: 4,
-    backgroundColor: '#E3F2FD',
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#1E88E5',
   },
   content: {
     flexDirection: 'row-reverse',
@@ -727,11 +896,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#1E88E5',
   },
   loginButtonText: {
     fontSize: 14,
-    color: '#1E88E5',
     fontWeight: '600',
     textAlign: 'right',
     fontFamily: Fonts?.arabicSemiBold || undefined,
@@ -753,7 +920,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -801,7 +967,6 @@ const styles = StyleSheet.create({
     maxWidth: 380,
   },
   popoverCard: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 24,
     padding: 20,
     shadowColor: '#000',
@@ -830,12 +995,10 @@ const styles = StyleSheet.create({
   popoverTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#0F172A',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   popoverSubtitle: {
     fontSize: 13,
-    color: '#64748B',
     marginTop: 2,
     fontFamily: Fonts?.arabic || undefined,
   },
@@ -843,9 +1006,7 @@ const styles = StyleSheet.create({
     maxHeight: 400,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     padding: 12,
-    backgroundColor: '#F8FAFC',
   },
   loadingState: {
     alignItems: 'center',
@@ -855,7 +1016,6 @@ const styles = StyleSheet.create({
   },
   loadingStateText: {
     fontSize: 14,
-    color: '#64748B',
     fontFamily: Fonts?.arabic || undefined,
   },
   notificationsScroll: {
@@ -877,12 +1037,10 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#0F172A',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   emptyText: {
     fontSize: 13,
-    color: '#64748B',
     textAlign: 'center',
     fontFamily: Fonts?.arabic || undefined,
   },
@@ -920,7 +1078,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   notificationCardUnread: {
-    backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.05,
@@ -929,7 +1086,6 @@ const styles = StyleSheet.create({
   },
   notificationCardDivider: {
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
   },
   notificationIcon: {
     width: 40,
@@ -944,14 +1100,12 @@ const styles = StyleSheet.create({
   },
   notificationTitle: {
     fontSize: 15,
-    color: '#0F172A',
     fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
     textAlign: 'right',
   },
   notificationMessage: {
     fontSize: 13,
-    color: '#475569',
     fontFamily: Fonts?.arabic || undefined,
     textAlign: 'right',
     lineHeight: 18,
@@ -961,14 +1115,12 @@ const styles = StyleSheet.create({
   },
   metaText: {
     fontSize: 12,
-    color: '#64748B',
     fontFamily: Fonts?.arabic || undefined,
     textAlign: 'right',
   },
   metaQuote: {
     fontSize: 12,
     fontStyle: 'italic',
-    color: '#94A3B8',
     textAlign: 'right',
     fontFamily: Fonts?.arabic || undefined,
   },
@@ -1002,9 +1154,30 @@ const styles = StyleSheet.create({
   },
   timestamp: {
     fontSize: 11,
-    color: '#94A3B8',
     textAlign: 'left',
     fontFamily: Fonts?.arabic || undefined,
+  },
+  senderInfo: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  senderAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  senderAvatarPlaceholder: {
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  senderAvatarText: {
+    fontSize: 14,
+    color: '#0284C7',
+    fontWeight: '700',
+    fontFamily: Fonts?.arabicBold || undefined,
   },
 });
 

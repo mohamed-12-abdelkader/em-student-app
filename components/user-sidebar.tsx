@@ -1,6 +1,8 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useTheme } from '@/contexts/ThemeContext';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
@@ -14,6 +16,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface SidebarLink {
   to: string;
@@ -44,6 +47,9 @@ interface UserSidebarProps {
 
 export function UserSidebar({ visible, onClose, userName }: UserSidebarProps) {
   const router = useRouter();
+  const { theme } = useTheme();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const { width } = useWindowDimensions();
   const drawerWidth = Math.min(width * 0.88, 420);
   const slideAnim = React.useRef(new Animated.Value(drawerWidth)).current;
@@ -71,7 +77,7 @@ export function UserSidebar({ visible, onClose, userName }: UserSidebarProps) {
 
   const handleLogout = async () => {
     try {
-      await AsyncStorage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
+      await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
       onClose();
       router.replace('/login');
     } catch (error) {
@@ -91,58 +97,80 @@ export function UserSidebar({ visible, onClose, userName }: UserSidebarProps) {
       animationType="none"
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { backgroundColor: colorScheme === 'dark' ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.6)' }]}>
         <TouchableOpacity
           style={styles.overlayTouchable}
           activeOpacity={1}
           onPress={onClose}
         />
-        <Animated.View style={[styles.sidebar, { width: drawerWidth, transform: [{ translateX: slideAnim }] }]}>
-        
+        <Animated.View style={[
+          styles.sidebar, 
+          { 
+            width: drawerWidth, 
+            transform: [{ translateX: slideAnim }],
+            backgroundColor: colors.background,
+            shadowColor: colorScheme === 'dark' ? '#000' : '#000',
+          }
+        ]}>
+          <SafeAreaView edges={['top']} style={{ flex: 1 }}>
+            <ScrollView
+              style={styles.linksContainer}
+              contentContainerStyle={styles.linksContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.sectionHeader}>
+                <MaterialIcons name="dashboard" size={18} color={colors.secondary} />
+                <Text style={[styles.sectionLabel, { color: colors.secondary }]}>قائمة الطالب</Text>
+              </View>
+              <View style={[styles.linksGrid, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+              {studentLinks.map((link, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={[styles.linkItem, { borderBottomColor: colors.cardBorder, backgroundColor: colors.cardBackground }]}
+                  onPress={() => handleLinkPress(link.to)}
+                  activeOpacity={0.7}
+                >
+                  <View style={[
+                    styles.linkIconWrapper, 
+                    { 
+                      backgroundColor: colorScheme === 'dark' 
+                        ? (link.backgroundColor + '40') 
+                        : link.backgroundColor, 
+                      borderColor: link.iconColor + (colorScheme === 'dark' ? '50' : '30') 
+                    }
+                  ]}>
+                    <MaterialIcons name={link.icon as any} size={24} color={link.iconColor} />
+                  </View>
+                  <View style={styles.linkTextContainer}>
+                    <Text style={[styles.linkText, { color: colors.text }]}>{link.label}</Text>
+                  </View>
+                  <View style={[styles.chevronContainer, { backgroundColor: colors.surfaceVariant }]}>
+                    <MaterialIcons name="chevron-left" size={20} color={colors.secondary} />
+                  </View>
+                </TouchableOpacity>
+              ))}
+              </View>
+            </ScrollView>
 
-          <ScrollView
-            style={styles.linksContainer}
-            contentContainerStyle={styles.linksContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.sectionHeader}>
-              <MaterialIcons name="dashboard" size={18} color="#64748B" />
-              <Text style={styles.sectionLabel}>قائمة الطالب</Text>
-            </View>
-            <View style={styles.linksGrid}>
-            {studentLinks.map((link, index) => (
+            <SafeAreaView edges={['bottom']} style={[styles.logoutSection, { borderTopColor: colors.cardBorder, backgroundColor: colors.surface }]}>
               <TouchableOpacity
-                key={index}
-                style={styles.linkItem}
-                onPress={() => handleLinkPress(link.to)}
+                style={[
+                  styles.logoutLink,
+                  { 
+                    backgroundColor: colorScheme === 'dark' ? '#7F1D1D' : '#FEE2E2',
+                    borderColor: colorScheme === 'dark' ? '#991B1B' : '#FECACA',
+                  }
+                ]}
+                onPress={handleLogout}
                 activeOpacity={0.7}
               >
-                <View style={[styles.linkIconWrapper, { backgroundColor: link.backgroundColor, borderColor: link.iconColor + '30' }]}>
-                  <MaterialIcons name={link.icon as any} size={24} color={link.iconColor} />
+                <View style={[styles.logoutIconWrapper, { backgroundColor: colors.error }]}>
+                  <MaterialIcons name="logout" size={18} color="#FFFFFF" />
                 </View>
-                <View style={styles.linkTextContainer}>
-                  <Text style={styles.linkText}>{link.label}</Text>
-                </View>
-                <View style={styles.chevronContainer}>
-                  <MaterialIcons name="chevron-left" size={20} color="#CBD5E1" />
-                </View>
+                <Text style={[styles.logoutText, { color: colors.error }]}>تسجيل الخروج</Text>
               </TouchableOpacity>
-            ))}
-            </View>
-          </ScrollView>
-
-          <View style={styles.logoutSection}>
-            <TouchableOpacity
-              style={styles.logoutLink}
-              onPress={handleLogout}
-              activeOpacity={0.7}
-            >
-              <View style={styles.logoutIconWrapper}>
-                <MaterialIcons name="logout" size={22} color="#FFFFFF" />
-              </View>
-              <Text style={styles.logoutText}>تسجيل الخروج</Text>
-            </TouchableOpacity>
-          </View>
+            </SafeAreaView>
+          </SafeAreaView>
         </Animated.View>
       </View>
     </Modal>
@@ -156,11 +184,8 @@ const styles = StyleSheet.create({
   },
   overlayTouchable: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
   },
   sidebar: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
     shadowOffset: { width: -2, height: 0 },
     shadowOpacity: 0.25,
     shadowRadius: 20,
@@ -270,15 +295,12 @@ const styles = StyleSheet.create({
   },
   sectionLabel: {
     fontSize: 15,
-    color: '#64748B',
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   linksGrid: {
     borderRadius: 20,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -292,16 +314,13 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 18,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
     gap: 14,
-    backgroundColor: '#FFFFFF',
   },
   linkTextContainer: {
     flex: 1,
   },
   linkText: {
     fontSize: 16,
-    color: '#0F172A',
     textAlign: 'right',
     fontWeight: '500',
     fontFamily: Fonts?.arabicSemiBold || undefined,
@@ -323,45 +342,39 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoutSection: {
     paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
   },
   logoutLink: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    borderRadius: 16,
-    backgroundColor: '#FEE2E2',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#FECACA',
-    gap: 12,
+    gap: 8,
     shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
     elevation: 2,
   },
   logoutIconWrapper: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: '#EF4444',
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoutText: {
-    flex: 1,
-    color: '#DC2626',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
     textAlign: 'right',

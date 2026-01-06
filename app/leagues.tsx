@@ -1,7 +1,7 @@
 import { Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
@@ -98,7 +98,7 @@ export default function LeaguesScreen() {
 
   const checkUserRole = async () => {
     try {
-      const userStr = await AsyncStorage.getItem('user');
+      const userStr = await storage.getItem('user');
       if (userStr) {
         const user = JSON.parse(userStr);
         setUserRole(user?.role || 'student');
@@ -113,8 +113,8 @@ export default function LeaguesScreen() {
     try {
       setLoading(true);
       setError(null);
-      const token = await AsyncStorage.getItem('token');
-      const userStr = await AsyncStorage.getItem('user');
+      const token = await storage.getItem('token');
+      const userStr = await storage.getItem('user');
       const user = userStr ? JSON.parse(userStr) : null;
       const role = user?.role || 'student';
       const endpoint = role === 'student' ? '/api/leagues/student' : '/api/leagues';
@@ -139,7 +139,7 @@ export default function LeaguesScreen() {
   const fetchGrades = async () => {
     try {
       setGradesLoading(true);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const response = await baseUrl.get('/api/users/grades', {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
@@ -211,7 +211,7 @@ export default function LeaguesScreen() {
   const handleCreate = async () => {
     try {
       setCreating(true);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       const form = new FormData();
       if (formData.name) form.append('name', formData.name);
@@ -257,7 +257,7 @@ export default function LeaguesScreen() {
     
     try {
       setCreating(true);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       const form = new FormData();
       if (formData.name) form.append('name', formData.name);
@@ -301,7 +301,7 @@ export default function LeaguesScreen() {
   const handleDelete = async (leagueId: number) => {
     try {
       setDeleting(true);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       await baseUrl.delete(`/api/leagues/${leagueId}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -323,7 +323,7 @@ export default function LeaguesScreen() {
     
     try {
       setJoining(true);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       await baseUrl.post(`/api/leagues/${joinLeague.id}/join`, {}, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}

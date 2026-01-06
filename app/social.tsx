@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
@@ -18,9 +18,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 type ReactionType = 'like' | 'love' | 'support' | null;
 
@@ -160,6 +161,8 @@ const ReactionButton = ({
 };
 
 export default function SocialScreen() {
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [composerText, setComposerText] = useState('');
@@ -178,7 +181,7 @@ export default function SocialScreen() {
 
   const fetchUser = useCallback(async () => {
     try {
-      const stored = await AsyncStorage.getItem('user');
+      const stored = await storage.getItem('user');
       if (stored) {
         const parsed = JSON.parse(stored);
         setMe({ name: parsed?.name, avatar: parsed?.avatar });
@@ -432,16 +435,16 @@ export default function SocialScreen() {
   };
 
   const renderPost = (post: SocialPost) => (
-    <View key={post.id} style={[styles.card, post.myReaction && styles.cardActiveShadow]}>
+    <View key={post.id} style={[styles.card, { backgroundColor: colors.cardBackground }, post.myReaction && { borderColor: colors.success, borderWidth: 1 }]}>
       <View style={styles.postHeader}>
         <Avatar name={post.author_name} uri={post.author_avatar} size={48} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.authorName}>{post.author_name || 'EM Social'}</Text>
-          <Text style={styles.postMeta}>{formatRelativeDate(post.created_at)}</Text>
+          <Text style={[styles.authorName, { color: colors.text }]}>{post.author_name || 'EM Social'}</Text>
+          <Text style={[styles.postMeta, { color: colors.secondary }]}>{formatRelativeDate(post.created_at)}</Text>
         </View>
-        {post.visibility ? <Text style={styles.visibilityBadge}>{post.visibility}</Text> : null}
+        {post.visibility ? <Text style={[styles.visibilityBadge, { backgroundColor: colors.surfaceVariant, color: colors.primary }]}>{post.visibility}</Text> : null}
       </View>
-      {post.content ? <Text style={styles.postText}>{post.content}</Text> : null}
+      {post.content ? <Text style={[styles.postText, { color: colors.text }]}>{post.content}</Text> : null}
       {renderMedia(post)}
       <View style={styles.postStatsRow}>
         <Text style={styles.postStat}>👍 {post.likes || 0}</Text>
@@ -515,17 +518,17 @@ export default function SocialScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container}>
        
-          <View style={styles.card}>
+          <View style={[styles.card, { backgroundColor: colors.cardBackground }]}>
             <View style={styles.postHeader}>
               <Avatar name={me?.name} uri={me?.avatar} size={52} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.authorName}>{me?.name || 'طالب الأكاديمية'}</Text>
-                <Text style={styles.postMeta}>
+                <Text style={[styles.authorName, { color: colors.text }]}>{me?.name || 'طالب الأكاديمية'}</Text>
+                <Text style={[styles.postMeta, { color: colors.secondary }]}>
                   {composerVisibility === 'public'
                     ? 'عام لكل الطلاب'
                     : composerVisibility === 'grades'
@@ -536,7 +539,7 @@ export default function SocialScreen() {
                 </Text>
               </View>
               <TouchableOpacity
-                style={styles.visibilitySelector}
+                style={[styles.visibilitySelector, { backgroundColor: colors.surfaceVariant }]}
                 onPress={() => {
                   const options: Record<typeof composerVisibility, typeof composerVisibility> = {
                     public: 'grades',
@@ -547,24 +550,24 @@ export default function SocialScreen() {
                   setComposerVisibility(options[composerVisibility]);
                 }}
               >
-                <Text style={styles.visibilityText}>{composerVisibility}</Text>
+                <Text style={[styles.visibilityText, { color: colors.primary }]}>{composerVisibility}</Text>
               </TouchableOpacity>
             </View>
             <TextInput
-              style={styles.input}
+              style={[styles.input, { backgroundColor: colors.inputBackground, color: colors.text }]}
               placeholder="اكتب منشوراً يشبه فيس بوك..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={colors.secondary}
               multiline
               value={composerText}
               onChangeText={setComposerText}
             />
             {renderComposerMedia()}
             <View style={styles.composerActions}>
-              <TouchableOpacity style={styles.attachButton} onPress={pickMedia}>
-                <Text style={styles.attachButtonText}>📎 صورة / فيديو</Text>
+              <TouchableOpacity style={[styles.attachButton, { backgroundColor: colors.surfaceVariant }]} onPress={pickMedia}>
+                <Text style={[styles.attachButtonText, { color: colors.primary }]}>📎 صورة / فيديو</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.publishButton, submitting && { opacity: 0.6 }]}
+                style={[styles.publishButton, { backgroundColor: colors.primary }, submitting && { opacity: 0.6 }]}
                 disabled={submitting}
                 onPress={handleCreatePost}
               >
@@ -575,12 +578,12 @@ export default function SocialScreen() {
 
           {loading ? (
             <View style={styles.stateWrapper}>
-              <ActivityIndicator size="large" color="#1E88E5" />
-              <Text style={styles.stateText}>جارٍ تحميل آخر المنشورات...</Text>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={[styles.stateText, { color: colors.secondary }]}>جارٍ تحميل آخر المنشورات...</Text>
             </View>
           ) : posts.length === 0 ? (
             <View style={styles.stateWrapper}>
-              <Text style={styles.stateText}>لا توجد منشورات بعد، كن أول من يشارك 😍</Text>
+              <Text style={[styles.stateText, { color: colors.secondary }]}>لا توجد منشورات بعد، كن أول من يشارك 😍</Text>
             </View>
           ) : (
             posts.map(renderPost)
@@ -680,7 +683,6 @@ export default function SocialScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F4F6FB',
   },
   container: {
     padding: 20,
@@ -702,7 +704,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts?.arabic || undefined,
   },
   card: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 24,
     padding: 18,
     shadowColor: '#000',
@@ -713,10 +714,6 @@ const styles = StyleSheet.create({
     gap: 14,
     marginBottom: 4,
   },
-  cardActiveShadow: {
-    borderColor: '#DCFCE7',
-    borderWidth: 1,
-  },
   postHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -725,31 +722,25 @@ const styles = StyleSheet.create({
   authorName: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#0F172A',
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   postMeta: {
     fontSize: 12,
-    color: '#94A3B8',
     textAlign: 'right',
   },
   visibilityBadge: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: '#EEF2FF',
-    color: '#1E3A8A',
     borderRadius: 999,
     fontSize: 12,
   },
   input: {
     minHeight: 100,
     borderRadius: 20,
-    backgroundColor: '#F8FAFC',
     padding: 14,
     textAlign: 'right',
     lineHeight: 20,
-    color: '#0F172A',
   },
   composerActions: {
     flexDirection: 'row',
@@ -760,17 +751,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 999,
-    backgroundColor: '#EEF2FF',
   },
   attachButtonText: {
-    color: '#1E40AF',
     fontWeight: '600',
   },
   publishButton: {
     paddingVertical: 10,
     paddingHorizontal: 18,
     borderRadius: 999,
-    backgroundColor: '#1E88E5',
   },
   publishText: {
     color: '#FFFFFF',
@@ -886,7 +874,6 @@ const styles = StyleSheet.create({
   },
   postText: {
     fontSize: 15,
-    color: '#0F172A',
     lineHeight: 22,
     textAlign: 'right',
   },
@@ -937,7 +924,6 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   stateText: {
-    color: '#94A3B8',
     fontSize: 14,
     textAlign: 'center',
   },
@@ -945,10 +931,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: '#EEF2FF',
   },
   visibilityText: {
-    color: '#1E3A8A',
     fontWeight: '600',
   },
   modalSafe: {

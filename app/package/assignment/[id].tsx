@@ -3,16 +3,16 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Dimensions,
-    Modal,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -72,6 +72,7 @@ interface Submission {
   wrong_answers: number;
   score: string | number;
   submitted_at: string;
+  answers?: SubmissionAnswer[];
 }
 
 interface SubmitResponse {
@@ -107,16 +108,22 @@ interface SubmissionAnswer {
 
 interface SubmissionResponse {
   success: boolean;
-  submission: {
-    id: number;
-    assignment_id: number;
-    total_questions: number;
-    correct_answers: number;
-    wrong_answers: number;
-    score: number;
-    submitted_at: string;
-    answers: SubmissionAnswer[];
-  };
+  submission: Submission;
+}
+
+interface ReviewWrongAnswer {
+  question_id: number;
+  question_type: 'text' | 'image';
+  question_text: string | null;
+  images: QuestionImage[];
+  options: QuestionOption[];
+  student_option: QuestionOption;
+  correct_option: QuestionOption;
+}
+
+interface ReviewData {
+  wrong_count: number;
+  wrong_answers: ReviewWrongAnswer[];
 }
 
 // ==================== Helper Functions ====================
@@ -181,15 +188,36 @@ export default function PackageAssignmentScreen() {
     status?: number;
     data?: any;
   } | null>(null);
+  const [reviewData, setReviewData] = useState<ReviewData | null>(null);
 
-  // ==================== Effects ====================
-  useEffect(() => {
-    if (assignmentId) {
-      fetchQuestions();
+  // ==================== Functions ====================
+  const fetchResult = useCallback(async () => {
+    if (!assignmentId) return;
+
+    try {
+      const { data } = await baseUrl.get<{
+        success: boolean;
+        assignment_id: number;
+        has_submitted: boolean;
+        submission: Submission;
+        review: ReviewData;
+      }>(`/api/student/assignments/${assignmentId}/result`);
+
+      if (data.submission) {
+        setSubmission(data.submission);
+        setViewMode('results');
+      }
+
+      if (data.review) {
+        setReviewData(data.review);
+      }
+
+      setHasSubmitted(data.has_submitted ?? false);
+    } catch (err) {
+      console.error('Error fetching review data:', err);
     }
   }, [assignmentId]);
 
-  // ==================== Functions ====================
   const fetchQuestions = useCallback(async () => {
     if (!assignmentId) return;
 
@@ -197,14 +225,14 @@ export default function PackageAssignmentScreen() {
       setLoading(true);
       setError(null);
 
-      const { data } = await baseUrl.get<QuestionsResponse>(`/api/assignments/${assignmentId}/questions`);
+      const { data } = await baseUrl.get<QuestionsResponse>(`api/student/assignments/${assignmentId}/questions`);
 
       setQuestions(data.questions || []);
       setHasSubmitted(data.has_submitted || false);
 
       // If already submitted, fetch submission details
       if (data.has_submitted) {
-        await fetchSubmission();
+        await fetchResult();
       }
     } catch (err: any) {
       const errorMessage = err.response?.data?.message || 'حدث خطأ أثناء تحميل أسئلة الواجب';
@@ -213,19 +241,17 @@ export default function PackageAssignmentScreen() {
     } finally {
       setLoading(false);
     }
-  }, [assignmentId]);
+  }, [assignmentId, fetchResult]);
 
   const fetchSubmission = useCallback(async () => {
-    if (!assignmentId) return;
+    await fetchResult();
+  }, [fetchResult]);
 
-    try {
-      const { data } = await baseUrl.get<SubmissionResponse>(`/api/assignments/${assignmentId}/submission`);
-      setSubmission(data.submission);
-      setViewMode('results');
-    } catch (err: any) {
-      console.error('Error fetching submission:', err);
+  useEffect(() => {
+    if (assignmentId) {
+      fetchQuestions();
     }
-  }, [assignmentId]);
+  }, [assignmentId, fetchQuestions]);
 
   const handleAnswerSelect = (questionId: number, optionId: number) => {
     if (hasSubmitted || submission) return;
@@ -289,7 +315,7 @@ export default function PackageAssignmentScreen() {
       console.log('Assignment ID:', assignmentId);
       console.log('Request Body:', JSON.stringify({ answers }, null, 2));
 
-      const response = await baseUrl.post<SubmitResponse>(`/api/assignments/${assignmentId}/submit`, {
+      const response = await baseUrl.post<SubmitResponse>(`/api/student/assignments/${assignmentId}/submit`, {
         answers,
       } as SubmitRequest);
 
@@ -437,92 +463,139 @@ export default function PackageAssignmentScreen() {
               <Text style={styles.submittedAt}>تم التسليم: {formatDate(submission.submitted_at)}</Text>
             </View>
 
-            {/* Answers Review */}
-            <View style={styles.answersReviewContainer}>
-              <Text style={styles.answersReviewTitle}>مراجعة الإجابات</Text>
-              {submission.answers.map((answer, index) => (
-                <View
-                  key={answer.question_id}
-                  style={[
-                    styles.answerCard,
-                    answer.is_correct ? styles.answerCardCorrect : styles.answerCardWrong,
-                  ]}
-                >
-                  <View style={styles.answerCardHeader}>
-                    <View style={styles.questionNumberBadge}>
-                      <Text style={styles.questionNumberText}>{index + 1}</Text>
-                    </View>
-                    {answer.is_correct ? (
-                      <MaterialIcons name="check-circle" size={24} color="#10B981" />
-                    ) : (
-                      <MaterialIcons name="cancel" size={24} color="#EF4444" />
-                    )}
-                  </View>
-
-                  {/* Question Text or Images */}
-                  {answer.question_type === 'text' && answer.question_text && (
-                    <Text style={styles.questionText}>{answer.question_text}</Text>
-                  )}
-                  {answer.question_type === 'image' && answer.images && answer.images.length > 0 && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.questionImagesContainer}>
-                      {answer.images.map((img) => (
-                        <TouchableOpacity
-                          key={img.id}
-                          onPress={() => openImageModal(img.image_url)}
-                          style={styles.questionImageWrapper}
+            {reviewData && (
+              <View style={styles.reviewContainer}>
+                <Text style={styles.reviewTitle}>ملاحظات المراجعة</Text>
+                <Text style={styles.reviewSummary}>
+                  عدد الأخطاء بحسب المراجعة: {reviewData.wrong_count}
+                </Text>
+                {reviewData.wrong_answers.length === 0 ? (
+                  <Text style={styles.reviewEmptyText}>لا توجد أخطاء إضافية حسب المراجعة.</Text>
+                ) : (
+                  reviewData.wrong_answers.map((answer) => (
+                    <View key={`${answer.question_id}-${answer.student_option.id}`} style={styles.reviewWrongCard}>
+                      <Text style={styles.reviewQuestionText}>
+                        {answer.question_text || 'سؤال بصورة'}
+                      </Text>
+                      {answer.question_type === 'image' && answer.images && answer.images.length > 0 && (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          style={styles.reviewQuestionImagesContainer}
                         >
-                          <Image source={{ uri: img.image_url }} style={styles.questionImage} contentFit="cover" />
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  )}
-
-                  {/* Options */}
-                  <View style={styles.optionsContainer}>
-                    {getSortedOptions(answer.options).map((option) => {
-                      const isStudentAnswer = answer.student_option_id === option.id;
-                      const isCorrectAnswer = answer.correct_option_id === option.id;
-                      const isWrong = !answer.is_correct && isStudentAnswer;
-
-                      return (
-                        <View
-                          key={option.id}
-                          style={[
-                            styles.optionItem,
-                            isCorrectAnswer && styles.optionItemCorrect,
-                            isWrong && styles.optionItemWrong,
-                          ]}
-                        >
-                          <View style={styles.optionHeader}>
-                            <Text style={styles.optionLabel}>{getOptionLabel(option.option_letter)}</Text>
-                            {isCorrectAnswer && <MaterialIcons name="check-circle" size={20} color="#10B981" />}
-                            {isWrong && <MaterialIcons name="cancel" size={20} color="#EF4444" />}
-                          </View>
-                          <Text style={styles.optionText}>{option.option_text}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-
-                  {/* Error Details */}
-                  {answer.error && (
-                    <View style={styles.errorDetails}>
-                      <Text style={styles.errorMessage}>{answer.error.message}</Text>
-                      <View style={styles.errorComparison}>
-                        <View style={styles.errorBox}>
-                          <Text style={styles.errorLabel}>إجابتك:</Text>
-                          <Text style={styles.errorValue}>{answer.error.your_option_text}</Text>
-                        </View>
-                        <View style={styles.errorBox}>
-                          <Text style={styles.errorLabel}>الإجابة الصحيحة:</Text>
-                          <Text style={styles.errorValue}>{answer.error.correct_option_text}</Text>
-                        </View>
+                          {answer.images.map((img) => (
+                            <View key={img.id} style={styles.reviewImageWrapper}>
+                              <Image source={{ uri: img.image_url }} style={styles.reviewQuestionImage} contentFit="cover" />
+                            </View>
+                          ))}
+                        </ScrollView>
+                      )}
+                      <View style={styles.reviewOptionRow}>
+                        <Text style={styles.reviewOptionLabel}>إجابتك</Text>
+                        <Text style={styles.reviewOptionText}>
+                          {getOptionLabel(answer.student_option.option_letter)}. {answer.student_option.option_text}
+                        </Text>
+                      </View>
+                      <View style={styles.reviewOptionRow}>
+                        <Text style={styles.reviewOptionLabel}>الإجابة الصحيحة</Text>
+                        <Text style={styles.reviewOptionText}>
+                          {getOptionLabel(answer.correct_option.option_letter)}. {answer.correct_option.option_text}
+                        </Text>
                       </View>
                     </View>
-                  )}
-                </View>
-              ))}
-            </View>
+                  ))
+                )}
+              </View>
+            )}
+
+            {/* Answers Review */}
+            {submission.answers && submission.answers.length > 0 && (
+              <View style={styles.answersReviewContainer}>
+                <Text style={styles.answersReviewTitle}>مراجعة الإجابات</Text>
+                {submission.answers.map((answer, index) => (
+                  <View
+                    key={answer.question_id}
+                    style={[
+                      styles.answerCard,
+                      answer.is_correct ? styles.answerCardCorrect : styles.answerCardWrong,
+                    ]}
+                  >
+                    <View style={styles.answerCardHeader}>
+                      <View style={styles.questionNumberBadge}>
+                        <Text style={styles.questionNumberText}>{index + 1}</Text>
+                      </View>
+                      {answer.is_correct ? (
+                        <MaterialIcons name="check-circle" size={24} color="#10B981" />
+                      ) : (
+                        <MaterialIcons name="cancel" size={24} color="#EF4444" />
+                      )}
+                    </View>
+
+                    {/* Question Text or Images */}
+                    {answer.question_type === 'text' && answer.question_text && (
+                      <Text style={styles.questionText}>{answer.question_text}</Text>
+                    )}
+                    {answer.question_type === 'image' && answer.images && answer.images.length > 0 && (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.questionImagesContainer}>
+                        {answer.images.map((img) => (
+                          <TouchableOpacity
+                            key={img.id}
+                            onPress={() => openImageModal(img.image_url)}
+                            style={styles.questionImageWrapper}
+                          >
+                            <Image source={{ uri: img.image_url }} style={styles.questionImage} contentFit="cover" />
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    )}
+
+                    {/* Options */}
+                    <View style={styles.optionsContainer}>
+                      {getSortedOptions(answer.options).map((option) => {
+                        const isStudentAnswer = answer.student_option_id === option.id;
+                        const isCorrectAnswer = answer.correct_option_id === option.id;
+                        const isWrong = !answer.is_correct && isStudentAnswer;
+
+                        return (
+                          <View
+                            key={option.id}
+                            style={[
+                              styles.optionItem,
+                              isCorrectAnswer && styles.optionItemCorrect,
+                              isWrong && styles.optionItemWrong,
+                            ]}
+                          >
+                            <View style={styles.optionHeader}>
+                              <Text style={styles.optionLabel}>{getOptionLabel(option.option_letter)}</Text>
+                              {isCorrectAnswer && <MaterialIcons name="check-circle" size={20} color="#10B981" />}
+                              {isWrong && <MaterialIcons name="cancel" size={20} color="#EF4444" />}
+                            </View>
+                            <Text style={styles.optionText}>{option.option_text}</Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+
+                    {/* Error Details */}
+                    {answer.error && (
+                      <View style={styles.errorDetails}>
+                        <Text style={styles.errorMessage}>{answer.error.message}</Text>
+                        <View style={styles.errorComparison}>
+                          <View style={styles.errorBox}>
+                            <Text style={styles.errorLabel}>إجابتك:</Text>
+                            <Text style={styles.errorValue}>{answer.error.your_option_text}</Text>
+                          </View>
+                          <View style={styles.errorBox}>
+                            <Text style={styles.errorLabel}>الإجابة الصحيحة:</Text>
+                            <Text style={styles.errorValue}>{answer.error.correct_option_text}</Text>
+                          </View>
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         )}
 
@@ -1152,6 +1225,86 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 5,
     marginBottom: 24,
+  },
+  reviewContainer: {
+    marginBottom: 24,
+    padding: 16,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  reviewTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#1E293B',
+    marginBottom: 8,
+    fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'right',
+  },
+  reviewSummary: {
+    fontSize: 14,
+    color: '#475569',
+    marginBottom: 12,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  reviewEmptyText: {
+    fontSize: 14,
+    color: '#64748B',
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  reviewWrongCard: {
+    padding: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 12,
+  },
+  reviewQuestionText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1E293B',
+    marginBottom: 8,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  reviewOptionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 6,
+  },
+  reviewOptionLabel: {
+    fontSize: 13,
+    color: '#475569',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  reviewOptionText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#1E293B',
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  reviewQuestionImagesContainer: {
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  reviewImageWrapper: {
+    marginRight: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+    width: 180,
+    height: 120,
+    backgroundColor: '#E0E7FF',
+  },
+  reviewQuestionImage: {
+    width: '100%',
+    height: '100%',
   },
   resultTitle: {
     fontSize: 24,

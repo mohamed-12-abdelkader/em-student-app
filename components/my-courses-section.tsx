@@ -1,7 +1,8 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
+import storage from '@/utils/storage';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -12,6 +13,7 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -41,6 +43,8 @@ interface MyEnrollmentsResponse {
 
 export function MyCoursesSection() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const [items, setItems] = useState<CourseItem[]>([]);
   const [coursesCount, setCoursesCount] = useState(0);
   const [packagesCount, setPackagesCount] = useState(0);
@@ -57,6 +61,8 @@ export function MyCoursesSection() {
     message: string;
     reason?: string;
     courseName?: string;
+    itemType?: 'course' | 'package';
+    itemName?: string;
   } | null>(null);
   const [manualQrCode, setManualQrCode] = useState('');
   const [showManualInput, setShowManualInput] = useState(false);
@@ -64,6 +70,7 @@ export function MyCoursesSection() {
   const [hasScanned, setHasScanned] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
+  const [isPackageActivation, setIsPackageActivation] = useState(false);
   
   useEffect(() => {
     const subscription = Dimensions.addEventListener('change', ({ window }) => {
@@ -126,7 +133,7 @@ export function MyCoursesSection() {
       ) {
         // Session expired - clear storage and redirect
         try {
-          await AsyncStorage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
+          await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
           router.replace('/login');
         } catch (e) {
           console.error('Error clearing storage:', e);
@@ -160,29 +167,48 @@ export function MyCoursesSection() {
     if (!isQrScannerOpen) {
       setIsScanning(false);
       setHasScanned(false);
+      setIsPackageActivation(false);
     }
   }, [isQrScannerOpen]);
 
   const activateCourseWithQR = async (qrData: string) => {
     try {
-      const response = await baseUrl.post('api/course/scan-qr-activate', {
+      const apiEndpoint = isPackageActivation 
+        ? 'api/packages/scan-qr-activate' 
+        : 'api/course/scan-qr-activate';
+      
+      const response = await baseUrl.post(apiEndpoint, {
         qr_data: qrData,
       });
 
       if (response.data.success) {
+        const itemType = isPackageActivation ? 'package' : 'course';
+        const defaultMessage = isPackageActivation 
+          ? 'تم تفعيل الباقة بنجاح!' 
+          : 'تم تفعيل الكورس بنجاح!';
+        const defaultName = isPackageActivation 
+          ? 'الباقة الجديدة' 
+          : 'الكورس الجديد';
+
         setActivationResult({
           success: true,
-          message: response.data.message || 'تم تفعيل الكورس بنجاح!',
-          courseName: response.data.course_name || 'الكورس الجديد',
+          message: response.data.message || defaultMessage,
+          courseName: response.data.package_name || response.data.course_name || defaultName,
+          itemType,
+          itemName: response.data.package_name || response.data.course_name || defaultName,
         });
         setShowSuccessModal(true);
         setIsQrScannerOpen(false);
         await fetchCourses();
       }
     } catch (err: any) {
-      console.error('خطأ في تفعيل الكورس:', err);
+      console.error(`خطأ في تفعيل ${isPackageActivation ? 'الباقة' : 'الكورس'}:`, err);
 
-      let errorMessage = err.response?.data?.message || 'حدث خطأ في تفعيل الكورس';
+      const defaultErrorMessage = isPackageActivation 
+        ? 'حدث خطأ في تفعيل الباقة' 
+        : 'حدث خطأ في تفعيل الكورس';
+      
+      let errorMessage = err.response?.data?.message || defaultErrorMessage;
       let errorReason = err.response?.data?.reason || 'يرجى المحاولة مرة أخرى';
 
       if (
@@ -281,9 +307,9 @@ export function MyCoursesSection() {
 
   if (loading) {
     return (
-      <View style={styles.loadingScreen}>
-        <View style={styles.loadingHeroCard}>
-          <View style={styles.loadingHeroIcon}>
+      <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
+        <View style={[styles.loadingHeroCard, { backgroundColor: colors.primary, shadowColor: colors.primary }]}>
+          <View style={[styles.loadingHeroIcon, { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.15)' }]}>
             <MaterialIcons name="menu-book" size={36} color="#FFFFFF" />
           </View>
           <Text style={styles.loadingHeroTitle}>جاري تجهيز كورساتك</Text>
@@ -293,14 +319,14 @@ export function MyCoursesSection() {
           <ActivityIndicator size="large" color="#FFFFFF" style={styles.loadingHeroSpinner} />
         </View>
         {Array.from({ length: 2 }).map((_, index) => (
-          <View key={index} style={styles.skeletonCard}>
-            <View style={styles.skeletonImage} />
+          <View key={index} style={[styles.skeletonCard, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+            <View style={[styles.skeletonImage, { backgroundColor: colors.surfaceVariant }]} />
             <View style={styles.skeletonContent}>
-              <View style={styles.skeletonLineWide} />
-              <View style={styles.skeletonLine} />
+              <View style={[styles.skeletonLineWide, { backgroundColor: colors.cardBorder }]} />
+              <View style={[styles.skeletonLine, { backgroundColor: colors.surfaceVariant }]} />
               <View style={styles.skeletonFooter}>
-                <View style={styles.skeletonPill} />
-                <View style={[styles.skeletonPill, styles.skeletonPillSecondary]} />
+                <View style={[styles.skeletonPill, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E8F5E9' }]} />
+                <View style={[styles.skeletonPill, styles.skeletonPillSecondary, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FFF3E0' }]} />
               </View>
             </View>
           </View>
@@ -311,11 +337,11 @@ export function MyCoursesSection() {
 
   if (error && items.length === 0) {
     return (
-      <View style={styles.errorContainer}>
-        <MaterialIcons name="error-outline" size={48} color="#F44336" />
-        <Text style={styles.errorText}>{error}</Text>
+      <View style={[styles.errorContainer, { backgroundColor: colors.background }]}>
+        <MaterialIcons name="error-outline" size={48} color={colors.error} />
+        <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
         <TouchableOpacity
-          style={styles.retryButton}
+          style={[styles.retryButton, { backgroundColor: colors.primary }]}
           onPress={() => fetchCourses({ fullScreen: true })}
         >
           <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
@@ -324,10 +350,15 @@ export function MyCoursesSection() {
     );
   }
 
+  const successModalTitle =
+    activationResult?.itemType === 'package'
+      ? 'تم تفعيل الباقة بنجاح! 🎉'
+      : 'تم تفعيل الكورس بنجاح! 🎉';
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {refreshing && (
-        <View style={styles.refreshStatus}>
+        <View style={[styles.refreshStatus, { backgroundColor: colors.primary }]}>
           <ActivityIndicator size="small" color="#FFFFFF" />
           <Text style={styles.refreshStatusText}>يتم تحديث الكورسات...</Text>
         </View>
@@ -338,8 +369,8 @@ export function MyCoursesSection() {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerContent}>
-            <Text style={styles.title}>📚 كورساتي </Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, { color: colors.primary }]}>📚 كورساتي </Text>
+            <Text style={[styles.subtitle, { color: colors.secondary }]}>
               {total > 0 
                 ? `إجمالي ${total} ${total === 1 ? 'عنصر' : 'عنصر'} (${coursesCount} كورس، ${packagesCount} باقة)`
                 : 'جميع الكورسات والباقات المشترك بها'
@@ -350,14 +381,14 @@ export function MyCoursesSection() {
 
         {/* QR Code Activation Button */}
         <TouchableOpacity
-          style={styles.qrButton}
+          style={[styles.qrButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]}
           onPress={openQrScannerModal}
           activeOpacity={0.8}
           accessibilityLabel="فتح ماسح QR"
           testID="open-qr-scanner"
         >
           <View style={styles.qrButtonContent}>
-            <View style={styles.qrIconContainer}>
+            <View style={[styles.qrIconContainer, { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.18)' }]}>
               <MaterialIcons name="camera-alt" size={24} color="#FFFFFF" />
             </View>
             <View style={styles.qrTextContainer}>
@@ -371,109 +402,116 @@ export function MyCoursesSection() {
 
       {/* Items ScrollView */}
       {Array.isArray(items) && items.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.coursesScrollContent}
-          style={styles.coursesScrollView}
-        >
-          {items.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              style={[styles.courseCard, { width: getCardWidth() }]}
-              activeOpacity={0.9}
-              onPress={() => {
-                if (item.type === 'course') {
-                  handleOpenCourse(item.id);
-                } else {
-                  router.push(`/package/${item.id}` as never);
-                }
-              }}
-            >
-              {/* Image Section */}
-              <View style={styles.imageContainer}>
-                {item.avatar ? (
-                  <Image
-                    source={{ uri: item.avatar }}
-                    style={styles.courseImage}
-                    contentFit="cover"
-                  />
-                ) : (
-                  <View style={styles.imagePlaceholder}>
-                    <MaterialIcons 
-                      name={item.type === 'package' ? 'inventory-2' : 'menu-book'} 
-                      size={48} 
-                      color="#9CA3AF" 
+        <View style={{ position: 'relative' }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.coursesScrollContent}
+            style={styles.coursesScrollView}
+          >
+            {items.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                style={[styles.courseCard, { width: getCardWidth(), backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
+                activeOpacity={0.9}
+                onPress={() => {
+                  if (item.type === 'course') {
+                    handleOpenCourse(item.id);
+                  } else {
+                    router.push(`/package/${item.id}` as never);
+                  }
+                }}
+              >
+                {/* Image Section */}
+                <View style={styles.imageContainer}>
+                  {item.avatar ? (
+                    <Image
+                      source={{ uri: item.avatar }}
+                      style={styles.courseImage}
+                      contentFit="cover"
                     />
-                  </View>
-                )}
-                
-                {/* Type Badge */}
-                <View style={[styles.typeBadge, item.type === 'package' ? styles.typeBadgePackage : styles.typeBadgeCourse]}>
-                  <Text style={styles.typeBadgeText}>
-                    {item.type === 'package' ? 'باقة' : 'كورس'}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Content Section */}
-              <View style={styles.cardContent}>
-                {/* Title and Price Row */}
-                <View style={styles.titlePriceRow}>
-                  <View style={styles.titleDescriptionContainer}>
-                    <Text style={styles.courseTitle} numberOfLines={2}>
-                      {item.title}
+                  ) : (
+                    <View style={styles.imagePlaceholder}>
+                      <MaterialIcons 
+                        name={item.type === 'package' ? 'inventory-2' : 'menu-book'} 
+                        size={48} 
+                        color="#9CA3AF" 
+                      />
+                    </View>
+                  )}
+                  {/* Type Badge */}
+                  <View style={[
+                    styles.typeBadge, 
+                    { backgroundColor: item.type === 'package' ? colors.tint : colors.primary }
+                  ]}>
+                    <Text style={styles.typeBadgeText}>
+                      {item.type === 'package' ? 'باقة' : 'كورس'}
                     </Text>
-                    
-                    {/* Description */}
-                   
                   </View>
-                  
-                  {/* Price */}
-                  <Text style={styles.priceText}>{parseFloat(item.price).toFixed(2)} جنيه</Text>
                 </View>
 
-                {/* Info - Grade */}
-                {item.grade_id && (
-                  <View style={styles.gradeContainer}>
-                    <MaterialIcons name="school" size={16} color="#666" />
-                    <Text style={styles.gradeText}>الصف {item.grade_id}</Text>
+                {/* Content Section */}
+                <View style={styles.cardContent}>
+                  {/* Title and Price Row */}
+                  <View style={styles.titlePriceRow}>
+                    <View style={styles.titleDescriptionContainer}>
+                      <Text style={[styles.courseTitle, { color: colors.text }]} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                      {/* Description */}
+                    </View>
+                    {/* Price */}
+                    <Text style={[styles.priceText, { color: colors.primary }]}>{parseFloat(item.price).toFixed(2)} جنيه</Text>
                   </View>
-                )}
-
-                {/* Action Button */}
-                <TouchableOpacity
-                  style={[styles.actionButton, item.type === 'package' && styles.actionButtonPackage]}
-                  activeOpacity={0.8}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    if (item.type === 'course') {
-                      handleOpenCourse(item.id);
-                    } else {
-                      router.push(`/package/${item.id}` as never);
-                    }
-                  }}
-                >
-                  <MaterialIcons 
-                    name={item.type === 'package' ? 'arrow-forward' : 'play-arrow'} 
-                    size={20} 
-                    color="#FFFFFF" 
-                  />
-                  <Text style={styles.actionButtonText}>
-                    {item.type === 'package' ? 'فتح' : 'ابدأ'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+                  {/* Info - Grade */}
+                  {item.grade_id && (
+                    <View style={styles.gradeContainer}>
+                      <MaterialIcons name="school" size={16} color={colors.secondary} />
+                      <Text style={[styles.gradeText, { color: colors.secondary }]}>الصف {item.grade_id}</Text>
+                    </View>
+                  )}
+                  {/* Action Button */}
+                  <TouchableOpacity
+                    style={[
+                      styles.actionButton, 
+                      { backgroundColor: item.type === 'package' ? colors.tint : colors.primary }
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      if (item.type === 'course') {
+                        handleOpenCourse(item.id);
+                      } else {
+                        router.push(`/package/${item.id}` as never);
+                      }
+                    }}
+                  >
+                    <MaterialIcons 
+                      name={item.type === 'package' ? 'arrow-forward' : 'play-arrow'} 
+                      size={20} 
+                      color="#FFFFFF" 
+                    />
+                    <Text style={styles.actionButtonText}>
+                      {item.type === 'package' ? 'فتح' : 'ابدأ'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          {items.length > 1 && (
+            <View style={{ position: 'absolute', top: '50%', left: 0, zIndex: 20, transform: [{ translateY: -28 }], backgroundColor: 'rgba(255,255,255,0.92)', borderTopRightRadius: 18, borderBottomRightRadius: 18, paddingVertical: 8, paddingLeft: 2, paddingRight: 6, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8 }}>
+              <MaterialIcons name="arrow-back-ios" size={36} color={colors.primary} style={{ marginLeft: 0 }} />
+            </View>
+          )}
+        </View>
       ) : (
         <View style={styles.emptyState}>
-          <View style={styles.emptyIconContainer}>
-            <MaterialIcons name="menu-book" size={64} color="#1E88E5" />
+          <View style={[styles.emptyIconContainer, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD' }]}>
+            <MaterialIcons name="menu-book" size={64} color={colors.primary} />
           </View>
-          <Text style={styles.emptyTitle}>لا توجد كورسات أو باقات مشترك بها</Text>
-          <Text style={styles.emptyText}>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>لا توجد كورسات أو باقات مشترك بها</Text>
+          <Text style={[styles.emptyText, { color: colors.secondary }]}>
             ابدأ رحلتك التعليمية الآن! قم بمسح QR Code لتفعيل كورس أو باقة جديدة
           </Text>
         </View>
@@ -489,72 +527,142 @@ export function MyCoursesSection() {
         <View style={styles.qrModalOverlay}>
           <View style={styles.qrModalContent}>
             <View style={styles.qrModalHeader}>
-              <Text style={styles.qrModalTitle}>📱 امسح QR Code لتفعيل كورس جديد</Text>
+              <View style={styles.qrModalTitleContainer}>
+                <Text style={styles.qrModalTitle}>
+                  📱 امسح QR Code لتفعيل {isPackageActivation ? 'باقة جديدة' : 'كورس جديد'}
+                </Text>
+                <View style={styles.qrModalSwitchContainer}>
+                  <Text style={[styles.qrModalSwitchLabel, { color: colors.secondary }]}>
+                    تفعيل باقة
+                  </Text>
+                  <Switch
+                    value={isPackageActivation}
+                    onValueChange={setIsPackageActivation}
+                    trackColor={{ false: colors.surfaceVariant, true: colors.primary }}
+                    thumbColor={isPackageActivation ? '#FFFFFF' : '#F4F3F4'}
+                    ios_backgroundColor={colors.surfaceVariant}
+                  />
+                </View>
+              </View>
               <TouchableOpacity
                 style={styles.qrModalCloseButton}
                 onPress={closeQrScanner}
               >
-                <MaterialIcons name="close" size={24} color="#333" />
+                <MaterialIcons name="close" size={24} color={colors.text} />
               </TouchableOpacity>
             </View>
-            
-            {permission && permission.granted ? (
-              <View style={styles.qrScannerContainer}>
-                <CameraView
-                  style={styles.camera}
-                  facing="back"
-                  onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
-                  barcodeScannerSettings={{
-                    barcodeTypes: ['qr'],
-                  }}
-                >
-                  <View style={styles.qrScannerOverlay}>
-                    <View style={styles.qrScannerFrame} />
-                    {isScanning && !hasScanned && (
-                      <Text style={styles.qrScannerHint}>
-                        وجه الكاميرا نحو QR Code
-                      </Text>
-                    )}
-                    {hasScanned && (
-                      <View style={styles.qrScannerSuccess}>
-                        <MaterialIcons name="check-circle" size={48} color="#4CAF50" />
-                        <Text style={styles.qrScannerSuccessText}>تم قراءة الكود!</Text>
-                      </View>
-                    )}
-                  </View>
-                </CameraView>
-              </View>
-            ) : permission === null ? (
-              <View style={styles.qrScannerContainer}>
-                <ActivityIndicator size="large" color="#1E88E5" />
-                <Text style={styles.qrScannerPlaceholder}>
-                  جاري التحقق من الأذونات...
+
+            <View
+              style={[
+                styles.qrModalBody,
+                { backgroundColor: colors.cardBackground },
+              ]}
+            >
+              <View
+                style={[
+                  styles.qrModalInfoBox,
+                  { borderColor: colors.surfaceVariant, backgroundColor: colors.surface },
+                ]}
+              >
+                <MaterialIcons name="info" size={20} color={colors.primary} />
+                <Text style={[styles.qrModalInfoText, { color: colors.text }]}>
+                  ضع الكاميرا مستقرة داخل الإطار وانتظر حتى يتم قراءة الكود تلقائياً.
                 </Text>
               </View>
-            ) : (
-              <View style={styles.qrScannerContainer}>
-                <MaterialIcons name="camera-alt" size={64} color="#999" />
-                <Text style={styles.qrScannerPlaceholder}>
-                  يرجى السماح بالوصول إلى الكاميرا
+
+              {permission && permission.granted ? (
+                <View
+                  style={[
+                    styles.qrScannerContainer,
+                    {
+                      borderColor: colors.surfaceVariant,
+                      backgroundColor: colors.surface,
+                    },
+                  ]}
+                >
+                  <CameraView
+                    style={styles.camera}
+                    facing="back"
+                    onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
+                    barcodeScannerSettings={{
+                      barcodeTypes: ['qr'],
+                    }}
+                  >
+                    <View style={styles.qrScannerOverlay}>
+                      <View style={styles.qrScannerFrame} />
+                      {isScanning && !hasScanned && (
+                        <Text style={styles.qrScannerHint}>
+                          وجه الكاميرا نحو QR Code
+                        </Text>
+                      )}
+                      {hasScanned && (
+                        <View style={styles.qrScannerSuccess}>
+                          <MaterialIcons name="check-circle" size={48} color="#4CAF50" />
+                          <Text style={styles.qrScannerSuccessText}>تم قراءة الكود!</Text>
+                        </View>
+                      )}
+                    </View>
+                  </CameraView>
+                </View>
+              ) : permission === null ? (
+                <View
+                  style={[
+                    styles.qrScannerContainer,
+                    {
+                      borderColor: colors.surfaceVariant,
+                      backgroundColor: colors.surface,
+                    },
+                  ]}
+                >
+                  <ActivityIndicator size="large" color={colors.primary} />
+                  <Text style={[styles.qrScannerPlaceholder, { color: colors.secondary }]}>
+                    جاري التحقق من الأذونات...
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.qrScannerContainer,
+                    {
+                      borderColor: colors.surfaceVariant,
+                      backgroundColor: colors.surface,
+                    },
+                  ]}
+                >
+                  <MaterialIcons name="camera-alt" size={64} color="#999" />
+                  <Text style={[styles.qrScannerPlaceholder, { color: colors.secondary }]}>
+                    يرجى السماح بالوصول إلى الكاميرا
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.qrPermissionButton}
+                    onPress={requestPermission}
+                  >
+                    <Text style={styles.qrPermissionButtonText}>السماح بالكاميرا</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              <View style={styles.qrScannerFooter}>
+                <Text style={[styles.qrScannerTip, { color: colors.secondary }]}>
+                  لا تستطيع المسح؟ استخدم الإدخال اليدوي بدلاً من ذلك.
                 </Text>
                 <TouchableOpacity
-                  style={styles.qrPermissionButton}
-                  onPress={requestPermission}
+                  style={[
+                    styles.manualInputButton,
+                    {
+                      borderColor: colors.primary,
+                      backgroundColor: colors.primary,
+                    },
+                  ]}
+                  onPress={() => {
+                    closeQrScanner();
+                    setShowManualInput(true);
+                  }}
                 >
-                  <Text style={styles.qrPermissionButtonText}>السماح بالكاميرا</Text>
+                  <Text style={styles.manualInputButtonText}>إدخال الكود يدوياً</Text>
                 </TouchableOpacity>
               </View>
-            )}
-            
-            <TouchableOpacity
-              style={styles.qrManualInputButton}
-              onPress={() => {
-                closeQrScanner();
-                setShowManualInput(true);
-              }}
-            >
-              <Text style={styles.qrManualInputText}>إدخال الكود يدوياً</Text>
-            </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -567,28 +675,56 @@ export function MyCoursesSection() {
         onRequestClose={() => {
           setShowManualInput(false);
           setManualQrCode('');
+          setIsPackageActivation(false);
         }}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <View
+            style={[
+              styles.modalContent,
+              { backgroundColor: colors.cardBackground },
+            ]}
+          >
             <Text style={styles.modalTitle}>إدخال كود التفعيل</Text>
-            <Text style={styles.modalMessage}>أدخل كود QR Code يدوياً</Text>
-            <TextInput
-              style={styles.qrInput}
-              placeholder="أدخل كود التفعيل"
-              placeholderTextColor="#999"
-              value={manualQrCode}
-              onChangeText={setManualQrCode}
-              autoCapitalize="none"
-              autoCorrect={false}
-              textAlign="right"
-            />
+            <Text style={styles.modalMessage}>
+              أدخل كود QR Code يدوياً لتفعيل {isPackageActivation ? 'باقة' : 'كورس'}
+            </Text>
+            <View
+              style={[
+                styles.manualModalBody,
+                { borderColor: colors.surfaceVariant },
+              ]}
+            >
+              <View style={styles.qrModalSwitchContainer}>
+                <Text style={[styles.qrModalSwitchLabel, { color: colors.secondary }]}>
+                  تفعيل باقة
+                </Text>
+                <Switch
+                  value={isPackageActivation}
+                  onValueChange={setIsPackageActivation}
+                  trackColor={{ false: colors.surfaceVariant, true: colors.primary }}
+                  thumbColor={isPackageActivation ? '#FFFFFF' : '#F4F3F4'}
+                  ios_backgroundColor={colors.surfaceVariant}
+                />
+              </View>
+              <TextInput
+                style={styles.qrInput}
+                placeholder="أدخل كود التفعيل"
+                placeholderTextColor="#999"
+                value={manualQrCode}
+                onChangeText={setManualQrCode}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textAlign="right"
+              />
+            </View>
             <View style={styles.modalButtonsRow}>
               <TouchableOpacity
                 style={[styles.modalButton, styles.cancelButton]}
                 onPress={() => {
                   setShowManualInput(false);
                   setManualQrCode('');
+                  setIsPackageActivation(false);
                 }}
               >
                 <Text style={[styles.modalButtonText, styles.cancelButtonText]}>إلغاء</Text>
@@ -622,10 +758,10 @@ export function MyCoursesSection() {
             <View style={styles.successIconContainer}>
               <MaterialIcons name="check-circle" size={60} color="#4CAF50" />
             </View>
-            <Text style={styles.modalTitle}>تم تفعيل الكورس بنجاح! 🎉</Text>
-            {activationResult?.courseName && (
-              <Text style={styles.modalCourseName}>{activationResult.courseName}</Text>
-            )}
+        <Text style={styles.modalTitle}>{successModalTitle}</Text>
+        {activationResult?.itemName && (
+          <Text style={styles.modalCourseName}>{activationResult.itemName}</Text>
+        )}
             <Text style={styles.modalMessage}>{activationResult?.message}</Text>
             <TouchableOpacity
               style={styles.modalButton}
@@ -649,7 +785,7 @@ export function MyCoursesSection() {
             <View style={styles.errorIconContainer}>
               <MaterialIcons name="error-outline" size={60} color="#F44336" />
             </View>
-            <Text style={styles.modalTitle}>لم يتم تفعيل الكورس</Text>
+            <Text style={styles.modalTitle}>لم يتم التفعيل</Text>
             <Text style={styles.modalMessage}>{activationResult?.message}</Text>
             {activationResult?.reason && (
               <View style={styles.errorReasonContainer}>
@@ -675,7 +811,6 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 0,
     position: 'relative',
-    backgroundColor: '#FFFFFF',
   },
   headerContainer: {
     paddingHorizontal: 20,
@@ -685,15 +820,12 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 32,
     paddingHorizontal: 20,
-    backgroundColor: '#FFFFFF',
     gap: 20,
     justifyContent: 'flex-start',
   },
   loadingHeroCard: {
-    backgroundColor: '#1E88E5',
     borderRadius: 24,
     padding: 24,
-    shadowColor: '#1E88E5',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.25,
     shadowRadius: 16,
@@ -703,7 +835,6 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     alignSelf: 'flex-end',
     alignItems: 'center',
     justifyContent: 'center',
@@ -728,9 +859,7 @@ const styles = StyleSheet.create({
   },
   skeletonCard: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
@@ -740,7 +869,6 @@ const styles = StyleSheet.create({
   skeletonImage: {
     width: '100%',
     height: 180,
-    backgroundColor: '#E3F2FD',
   },
   skeletonContent: {
     padding: 16,
@@ -750,13 +878,11 @@ const styles = StyleSheet.create({
     width: '80%',
     height: 16,
     borderRadius: 10,
-    backgroundColor: '#E0E0E0',
   },
   skeletonLine: {
     width: '60%',
     height: 12,
     borderRadius: 10,
-    backgroundColor: '#E6E6E6',
   },
   skeletonFooter: {
     flexDirection: 'row-reverse',
@@ -767,12 +893,10 @@ const styles = StyleSheet.create({
   skeletonPill: {
     height: 30,
     borderRadius: 20,
-    backgroundColor: '#E8F5E9',
     flex: 1,
     marginHorizontal: 4,
   },
   skeletonPillSecondary: {
-    backgroundColor: '#FFF3E0',
   },
   refreshStatus: {
     position: 'absolute',
@@ -781,7 +905,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(30, 136, 229, 0.95)',
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 20,
@@ -800,13 +923,11 @@ const styles = StyleSheet.create({
   errorText: {
     marginTop: 16,
     fontSize: 16,
-    color: '#F44336',
     fontFamily: Fonts?.arabic || undefined,
     textAlign: 'center',
     marginBottom: 20,
   },
   retryButton: {
-    backgroundColor: '#1E88E5',
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 8,
@@ -827,14 +948,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#1E88E5',
     marginBottom: 8,
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666',
     textAlign: 'right',
     fontFamily: Fonts?.arabic || undefined,
   },
@@ -851,7 +970,6 @@ const styles = StyleSheet.create({
   },
   courseCard: {
     direction:"ltr",
-    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -862,7 +980,6 @@ const styles = StyleSheet.create({
     marginRight: 0,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#E5E5E5',
     flexShrink: 0,
     minWidth: 300,
   },
@@ -874,12 +991,6 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 12,
     zIndex: 10,
-  },
-  typeBadgeCourse: {
-    backgroundColor: '#1E88E5',
-  },
-  typeBadgePackage: {
-    backgroundColor: '#9333EA',
   },
   typeBadgeText: {
     color: '#FFFFFF',
@@ -896,7 +1007,6 @@ const styles = StyleSheet.create({
   imagePlaceholder: {
     width: '100%',
     height: '100%',
-    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -920,7 +1030,6 @@ const styles = StyleSheet.create({
   courseTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#1A1A1A',
     marginBottom: 6,
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
@@ -941,18 +1050,15 @@ const styles = StyleSheet.create({
   },
   gradeText: {
     fontSize: 13,
-    color: '#666',
     fontFamily: Fonts?.arabic || undefined,
   },
   priceText: {
-    color: '#1E88E5',
     fontSize: 17,
     fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
     flexShrink: 0,
   },
   actionButton: {
-    backgroundColor: '#1E88E5',
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
@@ -963,9 +1069,6 @@ const styles = StyleSheet.create({
     width: '90%',
     alignSelf: 'center',
     marginTop: 8,
-  },
-  actionButtonPackage: {
-    backgroundColor: '#9333EA',
   },
   actionButtonText: {
     color: '#FFFFFF',
@@ -982,7 +1085,6 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: '#E3F2FD',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
@@ -990,24 +1092,20 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
     marginBottom: 12,
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   emptyText: {
     fontSize: 14,
-    color: '#666',
     textAlign: 'center',
     maxWidth: 300,
     fontFamily: Fonts?.arabic || undefined,
   },
   qrButton: {
-    backgroundColor: '#1E88E5',
     borderRadius: 20,
     padding: 12,
     marginBottom: 24,
-    shadowColor: '#1E88E5',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.22,
     shadowRadius: 10,
@@ -1021,7 +1119,6 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   qrIconContainer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderRadius: 12,
     padding: 10,
     justifyContent: 'center',
@@ -1063,28 +1160,93 @@ const styles = StyleSheet.create({
   qrModalHeader: {
     flexDirection: 'row-reverse',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     padding: 20,
     borderBottomWidth: 1,
     borderBottomColor: '#E0E0E0',
+  },
+  qrModalTitleContainer: {
+    flex: 1,
+    alignItems: 'flex-end',
+    gap: 12,
   },
   qrModalTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#1E88E5',
-    flex: 1,
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
+  },
+  qrModalSwitchContainer: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+  },
+  qrModalSwitchLabel: {
+    fontSize: 14,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  qrModalBody: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    paddingTop: 12,
+    gap: 16,
+  },
+  qrModalInfoBox: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+  },
+  qrModalInfoText: {
+    flex: 1,
+    fontSize: 14,
+    textAlign: 'right',
+    lineHeight: 20,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  qrScannerFooter: {
+    alignItems: 'flex-end',
+    gap: 12,
+  },
+  qrScannerTip: {
+    fontSize: 13,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  manualInputButton: {
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    alignItems: 'center',
+    borderWidth: 1,
+  },
+  manualInputButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  manualModalBody: {
+    width: '100%',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 12,
+    gap: 12,
   },
   qrModalCloseButton: {
     padding: 8,
   },
   qrScannerContainer: {
-    height: 400,
+    height: 340,
     width: '100%',
-    backgroundColor: '#000',
     position: 'relative',
     overflow: 'hidden',
+    borderRadius: 20,
+    borderWidth: 1,
   },
   camera: {
     flex: 1,
@@ -1151,19 +1313,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  qrManualInputButton: {
-    margin: 20,
-    padding: 14,
-    backgroundColor: '#1E88E5',
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  qrManualInputText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   modalOverlay: {

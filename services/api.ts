@@ -1,10 +1,9 @@
 // @ts-ignore
+import storage from '@/utils/storage';
 import axios from 'axios';
-// @ts-ignore
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const baseUrl = axios.create({
-  baseURL: 'http://192.168.1.7:8000/',
+  baseURL: 'http://192.168.1.19:8000/',
   timeout: 10000, // 10 seconds timeout
   headers: {
     'Content-Type': 'application/json',
@@ -15,12 +14,20 @@ const baseUrl = axios.create({
 baseUrl.interceptors.request.use(
   async (config: any) => {
     try {
-      const token = await AsyncStorage.getItem('token');
-      if (token && config.headers) {
-        config.headers.Authorization = `Bearer ${token}`;
+      const token = await storage.getItem('token');
+      if (token) {
+        // Clean token (remove any whitespace or quotes)
+        const cleanToken = token.trim().replace(/^["']|["']$/g, '');
+        if (cleanToken && config.headers) {
+          config.headers.Authorization = `Bearer ${cleanToken}`;
+        } else {
+          console.warn('[API] Token is empty after cleaning');
+        }
+      } else {
+        console.warn('[API] No token found in storage for request:', config.url);
       }
     } catch (error) {
-      console.error('Error getting token from storage:', error);
+      console.error('[API] Error getting token from storage:', error);
     }
     return config;
   },
@@ -49,7 +56,7 @@ baseUrl.interceptors.response.use(
       ) {
         // Clear local storage
         try {
-          await AsyncStorage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
+          await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
         } catch (e) {
           console.error('Error clearing AsyncStorage:', e);
         }

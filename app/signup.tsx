@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,8 +19,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { getDeviceIP } from '@/utils/device-ip';
 
 const CATEGORY_OPTIONS = [
@@ -91,6 +92,8 @@ const getActualStepIndex = (step: number, isCourseCategory: boolean): number => 
 
 export default function SignupScreen() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const [currentStep, setCurrentStep] = useState(0);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -212,10 +215,24 @@ export default function SignupScreen() {
       const response = await baseUrl.post('api/users/register', registerPayload);
 
       if (response.data?.token) {
-        await AsyncStorage.setItem('token', response.data.token);
+        // Clean and save token
+        const token = String(response.data.token).trim();
+        await storage.setItem('token', token);
+        console.log('[Signup] Token saved successfully');
+        
+        // Verify token was saved
+        const savedToken = await storage.getItem('token');
+        if (!savedToken || savedToken !== token) {
+          console.error('[Signup] Token verification failed!');
+          throw new Error('Failed to save token');
+        }
       }
       if (response.data?.user) {
-        await AsyncStorage.setItem('user', JSON.stringify(response.data.user));
+        const userData = typeof response.data.user === 'string' 
+          ? response.data.user 
+          : JSON.stringify(response.data.user);
+        await storage.setItem('user', userData);
+        console.log('[Signup] User data saved successfully');
       }
 
       setShowSuccessModal(true);
@@ -459,9 +476,9 @@ export default function SignupScreen() {
   const progress = (currentStep / (totalSteps - 1)) * 100;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <LinearGradient colors={['#EEF2FF', '#E0F2FE']} style={styles.screen}>
-        <StatusBar style="dark" />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+      <LinearGradient colors={colorScheme === 'dark' ? [colors.surface, colors.surfaceVariant] : ['#EEF2FF', '#E0F2FE']} style={styles.screen}>
+        <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
         <KeyboardAvoidingView
           style={styles.keyboardAvoiding}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -472,11 +489,11 @@ export default function SignupScreen() {
           showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.formCard}>
-          <View style={styles.progressBarTrack}>
-            <View style={[styles.progressBarFill, { width: `${progress}%` }]} />
+          <View style={[styles.formCard, { backgroundColor: colors.cardBackground }]}>
+          <View style={[styles.progressBarTrack, { backgroundColor: colors.surfaceVariant }]}>
+            <View style={[styles.progressBarFill, { width: `${progress}%`, backgroundColor: colors.primary }]} />
           </View>
-          <Text style={styles.stepIndicator}>
+          <Text style={[styles.stepIndicator, { color: colors.secondary }]}>
             الخطوة {currentStep + 1} من {totalSteps}
           </Text>
 
@@ -657,12 +674,14 @@ const StepHeader = ({
 
 const InputField = (props: any) => {
   const { icon, ...rest } = props;
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   return (
-    <View style={styles.inputWrapper}>
-      <MaterialIcons name={icon} size={20} color="#90A4AE" />
+    <View style={[styles.inputWrapper, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder }]}>
+      <MaterialIcons name={icon} size={20} color={colors.secondary} />
       <TextInput
-        placeholderTextColor="#94A3B8"
-        style={styles.input}
+        placeholderTextColor={colors.secondary}
+        style={[styles.input, { color: colors.text }]}
         {...rest}
       />
     </View>
@@ -685,7 +704,6 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   formCard: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 28,
     padding: 20,
     shadowColor: '#000',
@@ -697,17 +715,14 @@ const styles = StyleSheet.create({
   progressBarTrack: {
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#E0E0E0',
     marginBottom: 8,
   },
   progressBarFill: {
     height: '100%',
     borderRadius: 4,
-    backgroundColor: '#1E88E5',
   },
   stepIndicator: {
     fontSize: 13,
-    color: '#607D8B',
     textAlign: 'center',
     marginBottom: 12,
     fontFamily: Fonts?.arabic || undefined,
@@ -766,17 +781,14 @@ const styles = StyleSheet.create({
   inputWrapper: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
     borderRadius: 16,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   input: {
     flex: 1,
     height: 50,
     textAlign: 'right',
-    color: '#0F172A',
     fontFamily: Fonts?.arabic || undefined,
   },
   helperInline: {

@@ -5,18 +5,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Dimensions,
   Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import * as ImagePicker from 'expo-image-picker';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
+import storage from '@/utils/storage';
 
 interface ExamChoice {
   id: number;
@@ -43,6 +48,8 @@ interface ExamQuestion {
   type?: string;
   correct_answer?: string;
   correctAnswer?: string;
+  is_correct?: boolean;
+  grade?: number;
 }
 
 type ExamWindowState = 'hidden' | 'not_open_yet' | 'ready' | 'closed' | 'already_submitted';
@@ -213,6 +220,9 @@ const shuffleQuestions = (questions: ExamQuestion[]) => {
 
 export default function LectureExamScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme];
+  const screenWidth = Dimensions.get('window').width;
   const examId = useMemo(() => {
     if (!id) return null;
     return Array.isArray(id) ? id[0] : id;
@@ -256,10 +266,41 @@ export default function LectureExamScreen() {
   const remainingSecondsRef = useRef<number | null>(null);
   const [imageModalVisible, setImageModalVisible] = useState(false);
   const [modalImageUri, setModalImageUri] = useState<string | null>(null);
+  
+  // Teacher states
+  const [isTeacher, setIsTeacher] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [editModal, setEditModal] = useState<{ open: boolean; question: ExamQuestion | null }>({ open: false, question: null });
+  const [editForm, setEditForm] = useState<{ text: string; choices: Array<{ id?: number; text: string; is_correct: boolean }>; image: string }>({ text: '', choices: [], image: '' });
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteModal, setDeleteModal] = useState<{ open: boolean; qid: number | null }>({ open: false, qid: null });
+  const [showGrades, setShowGrades] = useState(false);
+  const [gradesData, setGradesData] = useState<any[]>([]);
+  const [gradesLoading, setGradesLoading] = useState(false);
+  const [gradesError, setGradesError] = useState<string | null>(null);
+  const [examReport, setExamReport] = useState<any>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [addImageModal, setAddImageModal] = useState<{ open: boolean }>({ open: false });
+  const [selectedImages, setSelectedImages] = useState<string[]>([]);
+  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [addQuestionImageModal, setAddQuestionImageModal] = useState<{ open: boolean; questionId: number | null }>({ open: false, questionId: null });
+  const [selectedQuestionImage, setSelectedQuestionImage] = useState<string | null>(null);
+  const [questionImagePreview, setQuestionImagePreview] = useState<string>('');
+  const [uploadingQuestionImage, setUploadingQuestionImage] = useState(false);
+  const [pendingCorrect, setPendingCorrect] = useState<Record<number, number>>({});
 
   const fetchExamDetails = useCallback(
     async (showSpinner = true) => {
       if (!examId) return;
+      // Don't fetch for teachers - they should use fetchQuestionsForTeacher
+      if (isTeacher || isAdmin) {
+        return;
+      }
       try {
         if (showSpinner) {
           setLoading(true);
@@ -271,6 +312,7 @@ export default function LectureExamScreen() {
           `api/questions/lecture-exam/${examId}/details`
         );
         const fetchedQuestions = response.data?.questions ?? [];
+        // Shuffle for students only
         setQuestions(shuffleQuestions(fetchedQuestions));
         setExamTitle(
           response.data?.title || response.data?.lecture_title || response.data?.exam?.title || 'امتحان المحاضرة'
@@ -356,22 +398,32 @@ export default function LectureExamScreen() {
         }
       }
     },
-    [examId]
+    [examId, isTeacher, isAdmin]
   );
 
-  // Check if user is student
+  // Wait for role check to complete before fetching
+  const [roleChecked, setRoleChecked] = useState(false);
+  
+  // Check if user is student - MUST run first before any fetch
   useEffect(() => {
     const checkUserRole = async () => {
       try {
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-        const userStr = await AsyncStorage.getItem('user');
+        const userStr = await storage.getItem('user');
         if (userStr) {
           const user = JSON.parse(userStr);
-          const isTeacher = user?.role === 'teacher' || user?.role === 'admin';
-          setIsStudentUser(!isTeacher);
+          const teacher = user?.role === 'teacher' || user?.role === 'admin';
+          const admin = user?.role === 'admin';
+          setIsTeacher(teacher);
+          setIsAdmin(admin);
+          setIsStudentUser(!teacher);
+        } else {
+          setIsStudentUser(true);
         }
       } catch (err) {
         console.error('Error checking user role:', err);
+        setIsStudentUser(true);
+      } finally {
+        setRoleChecked(true);
       }
     };
     checkUserRole();
@@ -383,7 +435,7 @@ export default function LectureExamScreen() {
       setLoading(true);
       setError(null);
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       // Use POST to start a new attempt
       const res = await baseUrl.post<{
@@ -500,7 +552,7 @@ export default function LectureExamScreen() {
         // Fetch exam info for title
         try {
           const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-          const token = await AsyncStorage.getItem('token');
+          const token = await storage.getItem('token');
           const examRes = await baseUrl.get(
             `api/course/course-exam/${examId}/questions`,
             token ? { headers: { Authorization: `Bearer ${token}` } } : {}
@@ -537,13 +589,54 @@ export default function LectureExamScreen() {
     }
   }, [examId]);
 
+  // Fetch questions for teacher
+  const fetchQuestionsForTeacher = useCallback(async () => {
+    if (!examId) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const token = await storage.getItem('token');
+      const res = await baseUrl.get<{ questions?: ExamQuestion[]; title?: string; exam?: { title?: string } }>(
+        `/api/questions/lecture-exam/${examId}/details`,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+      );
+      const questionsData = res.data.questions || [];
+      const formattedQuestions = questionsData.map((q) => ({
+        id: q.id,
+        text: q.text || q.question_text || q.questionText || undefined,
+        image: q.image || q.question_image || q.questionImage || undefined,
+        grade: (q as any).grade || 1,
+        choices: Array.isArray(q.choices)
+          ? q.choices.map((c) => ({
+              id: c.id,
+              text: c.text || '',
+              is_correct: (c as any).is_correct || false,
+            }))
+          : [],
+      }));
+      setQuestions(formattedQuestions);
+      // Set exam title
+      setExamTitle(res.data?.title || res.data?.exam?.title || 'امتحان المحاضرة');
+    } catch (err: any) {
+      console.error('Error fetching questions for teacher:', err);
+      setError(err?.response?.data?.message || 'حدث خطأ أثناء جلب الأسئلة');
+      setQuestions([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [examId]);
+
   useEffect(() => {
+    if (!roleChecked || !examId) return;
+    
     if (isStudentUser) {
       fetchExamForStudent();
+    } else if (isTeacher || isAdmin) {
+      fetchQuestionsForTeacher();
     } else {
       fetchExamDetails();
     }
-  }, [examId, isStudentUser, fetchExamForStudent, fetchExamDetails]);
+  }, [examId, roleChecked, isStudentUser, isTeacher, isAdmin, fetchExamForStudent, fetchExamDetails, fetchQuestionsForTeacher]);
 
   const totalQuestions = questions.length;
   const answeredCount = Object.keys(studentAnswers).length;
@@ -792,7 +885,7 @@ export default function LectureExamScreen() {
       
       // Fetch exam details which should include latestResult
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       // Try to get exam details which includes latestResult
       const response = await baseUrl.get<ExamDetailsResponse>(
@@ -860,7 +953,7 @@ export default function LectureExamScreen() {
     if (submitLoading || submitResult) return;
     
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-    const token = await AsyncStorage.getItem('token');
+    const token = await storage.getItem('token');
     if (!token) {
       Alert.alert('يجب تسجيل الدخول لتسليم الامتحان');
       return;
@@ -933,19 +1026,303 @@ export default function LectureExamScreen() {
     }
   }, [isStudentUser, attemptInfo, examId, studentAnswers, submitLoading, submitResult]);
 
+  // Teacher functions
+  const openEditModal = (q: ExamQuestion) => {
+    const choices = q.choices && q.choices.length > 0 
+      ? q.choices.map((c) => ({ id: c.id, text: c.text || '', is_correct: (c as any).is_correct || false }))
+      : [];
+    setEditForm({
+      text: q.text || q.question_text || q.questionText || '',
+      choices: choices.length > 0 ? choices : [
+        { text: '', is_correct: false },
+        { text: '', is_correct: false },
+        { text: '', is_correct: false },
+        { text: '', is_correct: false },
+      ],
+      image: q.image || q.question_image || q.questionImage || '',
+    });
+    setImagePreview(q.image || q.question_image || q.questionImage || '');
+    setSelectedFile(null);
+    setEditModal({ open: true, question: q });
+  };
+
+  const handleEditChange = (field: string, value: any) => {
+    setEditForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleChoiceChange = (idx: number, value: string) => {
+    setEditForm((prev) => {
+      const choices = [...prev.choices];
+      choices[idx] = { ...choices[idx], text: value };
+      return { ...prev, choices };
+    });
+  };
+
+  const handleEditSave = async () => {
+    const { question } = editModal;
+    if (!question) return;
+    try {
+      const token = await storage.getItem('token');
+      if (!editForm.text || !editForm.text.trim()) {
+        Alert.alert('خطأ', 'يرجى إدخال نص السؤال');
+        return;
+      }
+      if (!editForm.choices || editForm.choices.length !== 4) {
+        Alert.alert('خطأ', 'يجب أن يحتوي السؤال على 4 اختيارات');
+        return;
+      }
+      const hasCorrectAnswer = editForm.choices.some((c) => c.is_correct);
+      if (!hasCorrectAnswer) {
+        Alert.alert('خطأ', 'يجب تحديد إجابة صحيحة واحدة على الأقل');
+        return;
+      }
+      const requestData: any = {
+        text: editForm.text.trim(),
+        choices: editForm.choices.map((c) => ({
+          text: c.text.trim(),
+          is_correct: c.is_correct || false,
+        })),
+      };
+      if (selectedFile) {
+        requestData.image = selectedFile;
+      } else if (editForm.image) {
+        requestData.image = editForm.image;
+      }
+      await baseUrl.put(
+        `/api/course/course-exam/question/${question.id}`,
+        requestData,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+      );
+      Alert.alert('نجح', 'تم التعديل بنجاح');
+      setEditModal({ open: false, question: null });
+      setSelectedFile(null);
+      setImagePreview('');
+      await fetchQuestionsForTeacher();
+    } catch (error: any) {
+      console.error('Error updating question:', error);
+      Alert.alert('خطأ', error.response?.data?.message || 'حدث خطأ أثناء التعديل');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteModal.qid) return;
+    setDeleting(true);
+    try {
+      const token = await storage.getItem('token');
+      await baseUrl.delete(
+        `/api/course/course-exam/question/${deleteModal.qid}`,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+      );
+      setQuestions((prev) => prev.filter((q) => q.id !== deleteModal.qid));
+      Alert.alert('نجح', 'تم حذف السؤال');
+      setDeleteModal({ open: false, qid: null });
+      await fetchQuestionsForTeacher();
+    } catch (error: any) {
+      Alert.alert('خطأ', error.response?.data?.message || 'حدث خطأ أثناء الحذف');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleSetCorrect = async (qid: number, cid: number) => {
+    setPendingCorrect((prev) => ({ ...prev, [qid]: cid }));
+    setQuestions((prev) =>
+      prev.map((q) =>
+        q.id === qid
+          ? {
+              ...q,
+              choices: q.choices?.map((c) => ({
+                ...c,
+                is_correct: c.id === cid,
+              })),
+            }
+          : q
+      )
+    );
+    try {
+      const token = await storage.getItem('token');
+      await baseUrl.patch(
+        `/api/questions/lecture-exam-question/${qid}/answer`,
+        { correct_answer: cid },
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+      );
+      Alert.alert('نجح', 'تم تحديد الإجابة الصحيحة');
+      setPendingCorrect((prev) => {
+        const copy = { ...prev };
+        delete copy[qid];
+        return copy;
+      });
+    } catch (error: any) {
+      Alert.alert('خطأ', error.response?.data?.message || 'حدث خطأ أثناء تحديد الإجابة');
+      setPendingCorrect((prev) => {
+        const copy = { ...prev };
+        delete copy[qid];
+        return copy;
+      });
+    }
+  };
+
+  const fetchGrades = async () => {
+    if (!examId) return;
+    setGradesLoading(true);
+    setGradesError(null);
+    try {
+      const token = await storage.getItem('token');
+      const res = await baseUrl.get(
+        `/api/course/lecture-exam/${examId}/submissions`,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+      );
+      setGradesData(res.data.submissions || []);
+      setShowGrades(true);
+    } catch (err: any) {
+      setGradesError('حدث خطأ أثناء تحميل الدرجات');
+      Alert.alert('خطأ', 'حدث خطأ أثناء تحميل الدرجات');
+    } finally {
+      setGradesLoading(false);
+    }
+  };
+
+  const fetchExamReport = async () => {
+    if (!examId) return;
+    setReportLoading(true);
+    setReportError(null);
+    try {
+      const token = await storage.getItem('token');
+      const res = await baseUrl.get(
+        `/api/exams/${examId}/report`,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+      );
+      setExamReport(res.data);
+      setShowReportModal(true);
+    } catch (err: any) {
+      console.error('Error fetching exam report:', err);
+      setReportError(err.response?.data?.message || 'حدث خطأ أثناء تحميل التقرير');
+      Alert.alert('خطأ', err.response?.data?.message || 'حدث خطأ أثناء تحميل التقرير');
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const pickImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('خطأ', 'يجب السماح بالوصول إلى الصور');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsMultipleSelection: true,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets) {
+      const uris = result.assets.map((asset) => asset.uri);
+      setSelectedImages(uris);
+      setImagePreviews(uris);
+    }
+  };
+
+  const pickQuestionImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('خطأ', 'يجب السماح بالوصول إلى الصور');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      setSelectedQuestionImage(result.assets[0].uri);
+      setQuestionImagePreview(result.assets[0].uri);
+    }
+  };
+
+  const uploadImagesAsQuestions = async () => {
+    if (selectedImages.length === 0) {
+      Alert.alert('خطأ', 'يرجى اختيار صور أولاً');
+      return;
+    }
+    setUploadingImages(true);
+    try {
+      const token = await storage.getItem('token');
+      const formData = new FormData();
+      formData.append('exam_id', examId as any);
+      selectedImages.forEach((uri) => {
+        formData.append('images', {
+          uri,
+          type: 'image/jpeg',
+          name: 'image.jpg',
+        } as any);
+      });
+      await baseUrl.post('/api/questions/lecture-exam-question', formData, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      Alert.alert('نجح', `تم رفع ${selectedImages.length} صورة كأسئلة`);
+      setAddImageModal({ open: false });
+      setSelectedImages([]);
+      setImagePreviews([]);
+      await fetchQuestionsForTeacher();
+    } catch (error: any) {
+      console.error('Error uploading images:', error);
+      Alert.alert('خطأ', error.response?.data?.message || 'حدث خطأ أثناء رفع الصور');
+    } finally {
+      setUploadingImages(false);
+    }
+  };
+
+  const uploadQuestionImage = async () => {
+    if (!selectedQuestionImage || !addQuestionImageModal.questionId) {
+      Alert.alert('خطأ', 'يرجى اختيار صورة أولاً');
+      return;
+    }
+    setUploadingQuestionImage(true);
+    try {
+      const token = await storage.getItem('token');
+      const formData = new FormData();
+      formData.append('image', {
+        uri: selectedQuestionImage,
+        type: 'image/jpeg',
+        name: 'image.jpg',
+      } as any);
+      await baseUrl.patch(
+        `/api/questions/lecture-exam-question/${addQuestionImageModal.questionId}`,
+        formData,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'multipart/form-data',
+          },
+        }
+      );
+      Alert.alert('نجح', 'تم رفع الصورة بنجاح');
+      setAddQuestionImageModal({ open: false, questionId: null });
+      setSelectedQuestionImage(null);
+      setQuestionImagePreview('');
+      await fetchQuestionsForTeacher();
+    } catch (error: any) {
+      console.error('Error uploading question image:', error);
+      Alert.alert('خطأ', error.response?.data?.message || 'حدث خطأ أثناء رفع الصورة');
+    } finally {
+      setUploadingQuestionImage(false);
+    }
+  };
+
   const renderLoading = () => (
     <View style={styles.fullCenter}>
-      <ActivityIndicator size="large" color="#1E88E5" />
-      <Text style={styles.loadingText}>جاري تحميل الامتحان...</Text>
+      <ActivityIndicator size="large" color={colors.primary} />
+      <Text style={[styles.loadingText, { color: colors.text }]}>جاري تحميل الامتحان...</Text>
     </View>
   );
 
   const renderError = () => (
     <View style={styles.fullCenter}>
-      <MaterialIcons name="error-outline" size={48} color="#E53935" />
-      <Text style={styles.errorTitle}>حدث خطأ</Text>
-      <Text style={styles.errorSubtitle}>{error}</Text>
-      <TouchableOpacity style={styles.retryButton} onPress={() => fetchExamDetails()}>
+      <MaterialIcons name="error-outline" size={48} color={colors.error} />
+      <Text style={[styles.errorTitle, { color: colors.text }]}>حدث خطأ</Text>
+      <Text style={[styles.errorSubtitle, { color: colors.secondary }]}>{error}</Text>
+      <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => fetchExamDetails()}>
         <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
       </TouchableOpacity>
     </View>
@@ -997,21 +1374,332 @@ export default function LectureExamScreen() {
   })();
 
   return (
-    <View style={styles.screen}>
-      <StatusBar style="dark" />
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <ScrollView
         ref={scrollViewRef}
         style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => fetchExamDetails(false)} tintColor="#1E88E5" />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              if (isTeacher || isAdmin) {
+                fetchQuestionsForTeacher();
+              } else {
+                fetchExamDetails(false);
+              }
+            }}
+            tintColor={colors.primary}
+          />
         }
         showsVerticalScrollIndicator={false}
       >
-        {loading ? (
+        {!roleChecked || loading ? (
           renderLoading()
         ) : error ? (
           renderError()
+        ) : showGrades ? (
+          // Show grades view
+          <>
+            <View style={styles.headerCard}>
+              <View style={styles.headerIconWrapper}>
+                <MaterialIcons name="grading" size={32} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.headerTitle}>درجات الطلاب في الامتحان</Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={[styles.submitButton, { backgroundColor: '#1E88E5', marginBottom: 16 }]}
+              onPress={() => setShowGrades(false)}
+            >
+              <MaterialIcons name="arrow-back" size={20} color="#FFFFFF" />
+              <Text style={styles.submitButtonText}>عودة للأسئلة</Text>
+            </TouchableOpacity>
+            {gradesLoading ? (
+              <View style={styles.fullCenter}>
+                <ActivityIndicator size="large" color="#1E88E5" />
+                <Text style={styles.loadingText}>جاري تحميل الدرجات...</Text>
+              </View>
+            ) : gradesError ? (
+              <View style={styles.fullCenter}>
+                <MaterialIcons name="error-outline" size={48} color="#E53935" />
+                <Text style={styles.errorTitle}>حدث خطأ</Text>
+                <Text style={styles.errorSubtitle}>{gradesError}</Text>
+              </View>
+            ) : gradesData.length > 0 ? (
+              <View style={{ gap: 12 }}>
+                {gradesData.map((s: any, idx: number) => (
+                  <View
+                    key={s.submission_id || idx}
+                    style={[
+                      styles.questionCard,
+                      {
+                        backgroundColor: s.passed ? '#E8F5E9' : '#FFEBEE',
+                        borderColor: s.passed ? '#C8E6C9' : '#FFCDD2',
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <Text style={[styles.questionTitle, { color: '#1E88E5' }]}>
+                        {idx + 1}. {s.name || `طالب ${idx + 1}`}
+                      </Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 12,
+                          backgroundColor: s.passed ? '#43A047' : '#E53935',
+                        }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: 'bold' }}>
+                          {s.passed ? 'ناجح' : 'راسب'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                      <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: '#E3F2FD' }}>
+                        <Text style={{ color: '#1E88E5', fontSize: 13 }}>الدرجة: {s.total_grade || 0}</Text>
+                      </View>
+                      {s.phone && (
+                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: '#F3E5F5' }}>
+                          <Text style={{ color: '#9333EA', fontSize: 13 }}>{s.phone}</Text>
+                        </View>
+                      )}
+                    </View>
+                    {s.submitted_at && (
+                      <Text style={{ color: '#607D8B', fontSize: 12, marginTop: 8 }}>
+                        تاريخ التسليم: {new Date(s.submitted_at).toLocaleString('ar-EG')}
+                      </Text>
+                    )}
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.fullCenter}>
+                <MaterialIcons name="info-outline" size={48} color="#90A4AE" />
+                <Text style={styles.errorTitle}>لا يوجد نتائج بعد</Text>
+              </View>
+            )}
+          </>
+        ) : (isTeacher || isAdmin) && !isStudentUser ? (
+          // Teacher view
+          <>
+            <View style={styles.headerCard}>
+              <View style={styles.headerIconWrapper}>
+                <MaterialIcons name="quiz" size={32} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.headerTitle}>{examTitle}</Text>
+                <Text style={styles.headerSubtitle}>لوحة تحكم المدرس</Text>
+              </View>
+            </View>
+
+            {/* Teacher action buttons */}
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#43A047', flex: 1, minWidth: 150 }]}
+                onPress={fetchGrades}
+              >
+                <MaterialIcons name="grading" size={20} color="#FFFFFF" />
+                <Text style={styles.submitButtonText}>عرض درجات الطلاب</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#FF9800', flex: 1, minWidth: 150 }]}
+                onPress={fetchExamReport}
+                disabled={reportLoading}
+              >
+                {reportLoading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <>
+                    <MaterialIcons name="assessment" size={20} color="#FFFFFF" />
+                    <Text style={styles.submitButtonText}>تقارير الامتحان</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#9333EA', flex: 1, minWidth: 150 }]}
+                onPress={() => setAddImageModal({ open: true })}
+              >
+                <MaterialIcons name="add-photo-alternate" size={20} color="#FFFFFF" />
+                <Text style={styles.submitButtonText}>إضافة أسئلة كصور</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Questions list for teacher */}
+            {questions.length > 0 ? (
+              <View style={{ gap: 16 }}>
+                {questions.map((q, idx) => (
+                  <View key={q.id} style={[styles.questionCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, shadowColor: colors.shadow }]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+                      <View style={{ flex: 1 }}>
+                        {q.text || q.question_text || q.questionText ? (
+                          <Text style={[styles.questionTitle, { fontSize: 18, marginBottom: 8, color: colors.text }]}>
+                            {idx + 1}. {q.text || q.question_text || q.questionText}
+                          </Text>
+                        ) : q.image || q.question_image || q.questionImage ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                            <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#F3E5F5' }}>
+                              <Text style={{ color: colorScheme === 'dark' ? colors.primary : '#9333EA', fontSize: 12 }}>سؤال بصورة</Text>
+                            </View>
+                            <Text style={[styles.questionTitle, { fontSize: 18, color: colors.text }]}>{idx + 1}</Text>
+                          </View>
+                        ) : (
+                          <Text style={[styles.questionTitle, { fontSize: 18, marginBottom: 8, color: colors.text }]}>
+                            {idx + 1}. سؤال {idx + 1}
+                          </Text>
+                        )}
+                        {(q.image || q.question_image || q.questionImage) && (
+                          <View style={{ marginTop: 12, marginBottom: 8, marginLeft: -20, marginRight: -20, width: screenWidth }}>
+                            <Image
+                              source={{ uri: q.image || q.question_image || q.questionImage }}
+                              style={{ width: screenWidth, height: 300 }}
+                              contentFit="contain"
+                            />
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TouchableOpacity
+                          style={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: 10,
+                            backgroundColor: '#9333EA',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            shadowColor: '#9333EA',
+                            shadowOffset: { width: 0, height: 2 },
+                            shadowOpacity: 0.3,
+                            shadowRadius: 4,
+                            elevation: 3,
+                          }}
+                          onPress={() => setAddQuestionImageModal({ open: true, questionId: q.id })}
+                        >
+                          <MaterialIcons name="add-photo-alternate" size={20} color="#FFFFFF" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: 10,
+                            backgroundColor: '#FFB300',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            shadowColor: '#FFB300',
+                            shadowOffset: { width: 0, height: 2 },
+                            shadowOpacity: 0.3,
+                            shadowRadius: 4,
+                            elevation: 3,
+                          }}
+                          onPress={() => openEditModal(q)}
+                        >
+                          <MaterialIcons name="edit" size={20} color="#FFFFFF" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: 10,
+                            backgroundColor: colors.error,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            shadowColor: colors.error,
+                            shadowOffset: { width: 0, height: 2 },
+                            shadowOpacity: 0.3,
+                            shadowRadius: 4,
+                            elevation: 3,
+                          }}
+                          onPress={() => setDeleteModal({ open: true, qid: q.id })}
+                          disabled={deleting}
+                        >
+                          {deleting ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <MaterialIcons name="delete" size={20} color="#FFFFFF" />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <View style={{ height: 1, backgroundColor: colors.cardBorder, marginVertical: 12 }} />
+                    {q.choices && q.choices.length > 0 ? (
+                      <View style={{ gap: 8 }}>
+                        {q.choices.map((choice, cidx) => {
+                          const isCorrect = (choice as any).is_correct || false;
+                          const isPending = pendingCorrect[q.id] === choice.id;
+                          const choiceBgColor = isCorrect 
+                            ? (colorScheme === 'dark' ? 'rgba(52, 211, 153, 0.2)' : '#E8F5E9')
+                            : colors.surfaceVariant;
+                          const choiceBorderColor = isCorrect 
+                            ? (colorScheme === 'dark' ? colors.success : '#C8E6C9')
+                            : colors.cardBorder;
+                          return (
+                            <View
+                              key={choice.id || cidx}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                padding: 14,
+                                borderRadius: 12,
+                                backgroundColor: choiceBgColor,
+                                borderWidth: 1,
+                                borderColor: choiceBorderColor,
+                              }}
+                            >
+                              <Text style={{ fontSize: 16, fontWeight: isCorrect ? 'bold' : 'normal', color: isCorrect ? colors.success : colors.text, flex: 1, textAlign: 'right' }}>
+                                {String.fromCharCode(65 + cidx)}. {choice.text || ''}
+                              </Text>
+                              <TouchableOpacity
+                                style={{
+                                  width: 36,
+                                  height: 36,
+                                  borderRadius: 10,
+                                  backgroundColor: isCorrect || isPending ? colors.success : colors.cardBorder,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  marginLeft: 10,
+                                  shadowColor: isCorrect || isPending ? colors.success : colors.shadow,
+                                  shadowOffset: { width: 0, height: 2 },
+                                  shadowOpacity: 0.2,
+                                  shadowRadius: 4,
+                                  elevation: 2,
+                                }}
+                                onPress={() => handleSetCorrect(q.id, choice.id)}
+                                disabled={isPending || isCorrect}
+                              >
+                                <MaterialIcons
+                                  name={isCorrect || isPending ? 'check-circle' : 'radio-button-unchecked'}
+                                  size={22}
+                                  color="#FFFFFF"
+                                />
+                              </TouchableOpacity>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <View style={{ padding: 14, backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FFF3E0', borderRadius: 12, borderWidth: 1, borderColor: colorScheme === 'dark' ? colors.cardBorder : '#FFE0B2' }}>
+                        <Text style={{ color: colorScheme === 'dark' ? colors.warning : '#E65100', fontSize: 14, textAlign: 'right' }}>
+                          هذا السؤال يتطلب إجابة كتابية أو لا توجد اختيارات متاحة.
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.fullCenter}>
+                <MaterialIcons name="quiz" size={48} color="#B0BEC5" />
+                <Text style={styles.errorTitle}>لا توجد أسئلة</Text>
+                <Text style={styles.errorSubtitle}>لم يتم العثور على أسئلة في هذا الامتحان.</Text>
+                <TouchableOpacity style={styles.retryButton} onPress={fetchQuestionsForTeacher}>
+                  <Text style={styles.retryButtonText}>إعادة تحميل</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
         ) : submitResult ? (
           // Show result if available (even if no questions loaded)
           <>
@@ -1647,6 +2335,413 @@ export default function LectureExamScreen() {
               transition={200}
             />
           )}
+        </View>
+      </Modal>
+
+      {/* Edit Question Modal */}
+      <Modal visible={editModal.open} transparent animationType="slide" onRequestClose={() => setEditModal({ open: false, question: null })}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
+          <View style={[styles.modalCard, { maxHeight: '90%', width: '95%', backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, borderWidth: 1, alignItems: 'stretch' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: colors.cardBorder }}>
+              <Text style={[styles.modalTitle, { fontSize: 22, color: colors.text, fontWeight: 'bold' }]}>تعديل السؤال</Text>
+              <TouchableOpacity 
+                onPress={() => setEditModal({ open: false, question: null })}
+                style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceVariant, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <MaterialIcons name="close" size={22} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 10 }}>
+              <View style={{ gap: 24 }}>
+                <View>
+                  <Text style={{ fontSize: 16, fontWeight: '600', marginBottom: 12, color: colors.text }}>نص السؤال:</Text>
+                  <TextInput
+                    style={{
+                      borderWidth: 1,
+                      borderColor: colors.inputBorder,
+                      borderRadius: 14,
+                      padding: 16,
+                      fontSize: 16,
+                      textAlign: 'right',
+                      minHeight: 120,
+                      backgroundColor: colors.inputBackground,
+                      color: colors.text,
+                      fontFamily: Fonts?.arabic || undefined,
+                    }}
+                    value={editForm.text}
+                    onChangeText={(value) => handleEditChange('text', value)}
+                    multiline
+                    placeholder="أدخل نص السؤال"
+                    placeholderTextColor={colors.secondary}
+                  />
+                </View>
+                <View>
+                  <Text style={{ fontSize: 16, fontWeight: '600', marginBottom: 12, color: colors.text }}>صورة السؤال:</Text>
+                  {imagePreview ? (
+                    <View style={{ marginBottom: 12 }}>
+                      <View style={{ backgroundColor: colors.surfaceVariant, borderRadius: 14, padding: 10, marginBottom: 12 }}>
+                        <Image source={{ uri: imagePreview }} style={{ width: '100%', height: 220, borderRadius: 10 }} contentFit="contain" />
+                      </View>
+                      <TouchableOpacity
+                        style={{ padding: 14, backgroundColor: colors.surfaceVariant, borderRadius: 12, alignItems: 'center', borderWidth: 1, borderColor: colors.cardBorder, flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+                        onPress={async () => {
+                          const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
+                          if (!result.canceled && result.assets[0]) {
+                            setSelectedFile(result.assets[0].uri);
+                            setImagePreview(result.assets[0].uri);
+                          }
+                        }}
+                      >
+                        <MaterialIcons name="edit" size={20} color={colors.primary} />
+                        <Text style={{ color: colors.primary, fontSize: 15, fontWeight: '600' }}>تغيير الصورة</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={{ padding: 24, borderWidth: 2, borderColor: colors.inputBorder, borderStyle: 'dashed', borderRadius: 14, alignItems: 'center', backgroundColor: colors.surfaceVariant }}
+                      onPress={async () => {
+                        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
+                        if (!result.canceled && result.assets[0]) {
+                          setSelectedFile(result.assets[0].uri);
+                          setImagePreview(result.assets[0].uri);
+                        }
+                      }}
+                    >
+                      <MaterialIcons name="add-photo-alternate" size={44} color={colors.primary} />
+                      <Text style={{ color: colors.primary, marginTop: 12, fontSize: 16, fontWeight: '600' }}>إضافة صورة</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <View>
+                  <Text style={{ fontSize: 16, fontWeight: '600', marginBottom: 14, color: colors.text }}>الاختيارات:</Text>
+                  {editForm.choices.map((choice, idx) => (
+                    <View key={idx} style={{ marginBottom: 16 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                        <TextInput
+                          style={{
+                            flex: 1,
+                            borderWidth: 1,
+                            borderColor: choice.is_correct ? colors.success : colors.inputBorder,
+                            borderRadius: 14,
+                            padding: 16,
+                            fontSize: 16,
+                            textAlign: 'right',
+                            backgroundColor: choice.is_correct ? (colorScheme === 'dark' ? 'rgba(52, 211, 153, 0.15)' : '#F0FDF4') : colors.inputBackground,
+                            color: colors.text,
+                            fontFamily: Fonts?.arabic || undefined,
+                          }}
+                          value={choice.text}
+                          onChangeText={(value) => handleChoiceChange(idx, value)}
+                          placeholder={`اختيار ${String.fromCharCode(65 + idx)}`}
+                          placeholderTextColor={colors.secondary}
+                        />
+                        <TouchableOpacity
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 12,
+                            backgroundColor: choice.is_correct ? colors.success : colors.cardBorder,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            shadowColor: choice.is_correct ? colors.success : colors.shadow,
+                            shadowOffset: { width: 0, height: 2 },
+                            shadowOpacity: 0.3,
+                            shadowRadius: 4,
+                            elevation: 3,
+                          }}
+                          onPress={() => {
+                            const newChoices = editForm.choices.map((c, i) => ({
+                              ...c,
+                              is_correct: i === idx,
+                            }));
+                            handleEditChange('choices', newChoices);
+                          }}
+                        >
+                          <MaterialIcons name={choice.is_correct ? 'check-circle' : 'radio-button-unchecked'} size={26} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 24, paddingTop: 20, borderTopWidth: 1, borderTopColor: colors.cardBorder }}>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: colors.primary, flex: 1 }]}
+                onPress={handleEditSave}
+              >
+                <Text style={styles.submitButtonText}>حفظ</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: colors.secondary, flex: 1 }]}
+                onPress={() => setEditModal({ open: false, question: null })}
+              >
+                <Text style={styles.submitButtonText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Delete Question Modal */}
+      <Modal visible={deleteModal.open} transparent animationType="fade" onRequestClose={() => setDeleteModal({ open: false, qid: null })}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={[styles.modalTitle, { fontSize: 20, marginBottom: 16 }]}>تأكيد الحذف</Text>
+            <Text style={{ fontSize: 16, color: '#607D8B', marginBottom: 24, textAlign: 'right' }}>
+              هل أنت متأكد أنك تريد حذف هذا السؤال؟ لا يمكن التراجع عن هذه العملية.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#E53935', flex: 1 }]}
+                onPress={handleDelete}
+                disabled={deleting}
+              >
+                {deleting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitButtonText}>تأكيد الحذف</Text>}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#9E9E9E', flex: 1 }]}
+                onPress={() => setDeleteModal({ open: false, qid: null })}
+              >
+                <Text style={styles.submitButtonText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Images Modal */}
+      <Modal visible={addImageModal.open} transparent animationType="slide" onRequestClose={() => setAddImageModal({ open: false })}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '90%' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <Text style={[styles.modalTitle, { fontSize: 20 }]}>إضافة أسئلة كصور</Text>
+              <TouchableOpacity onPress={() => setAddImageModal({ open: false })}>
+                <MaterialIcons name="close" size={24} color="#607D8B" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={{ gap: 16 }}>
+                <View style={{ padding: 16, backgroundColor: '#E3F2FD', borderRadius: 12 }}>
+                  <Text style={{ fontSize: 14, color: '#1E88E5', marginBottom: 8, fontWeight: '600' }}>تعليمات:</Text>
+                  <Text style={{ fontSize: 13, color: '#1E88E5' }}>• يمكن رفع حتى 10 صور كحد أقصى</Text>
+                  <Text style={{ fontSize: 13, color: '#1E88E5' }}>• أنواع الصور المدعومة: JPG, PNG, GIF</Text>
+                  <Text style={{ fontSize: 13, color: '#1E88E5' }}>• حجم كل صورة يجب أن يكون أقل من 5MB</Text>
+                </View>
+                <TouchableOpacity
+                  style={{ padding: 24, borderWidth: 2, borderColor: '#9333EA', borderStyle: 'dashed', borderRadius: 12, alignItems: 'center' }}
+                  onPress={pickImage}
+                >
+                  <MaterialIcons name="add-photo-alternate" size={48} color="#9333EA" />
+                  <Text style={{ color: '#9333EA', marginTop: 12, fontSize: 16, fontWeight: '600' }}>اضغط هنا لاختيار الصور</Text>
+                </TouchableOpacity>
+                {imagePreviews.length > 0 && (
+                  <View style={{ gap: 12 }}>
+                    <Text style={{ fontSize: 16, fontWeight: '600' }}>الصور المختارة ({imagePreviews.length}):</Text>
+                    {imagePreviews.map((preview, index) => (
+                      <View key={index} style={{ flexDirection: 'row', gap: 12, padding: 12, backgroundColor: '#F5F5F5', borderRadius: 12 }}>
+                        <Image source={{ uri: preview }} style={{ width: 80, height: 80, borderRadius: 8 }} contentFit="cover" />
+                        <View style={{ flex: 1, justifyContent: 'center' }}>
+                          <Text style={{ fontSize: 14, fontWeight: '600' }}>الصورة {index + 1}</Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setSelectedImages(selectedImages.filter((_, i) => i !== index));
+                            setImagePreviews(imagePreviews.filter((_, i) => i !== index));
+                          }}
+                        >
+                          <MaterialIcons name="delete" size={24} color="#E53935" />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#9333EA', flex: 1 }]}
+                onPress={uploadImagesAsQuestions}
+                disabled={uploadingImages || selectedImages.length === 0}
+              >
+                {uploadingImages ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitButtonText}>رفع الصور</Text>}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#9E9E9E', flex: 1 }]}
+                onPress={() => {
+                  setAddImageModal({ open: false });
+                  setSelectedImages([]);
+                  setImagePreviews([]);
+                }}
+              >
+                <Text style={styles.submitButtonText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Question Image Modal */}
+      <Modal visible={addQuestionImageModal.open} transparent animationType="slide" onRequestClose={() => setAddQuestionImageModal({ open: false, questionId: null })}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '90%' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <Text style={[styles.modalTitle, { fontSize: 20 }]}>إضافة صورة للسؤال</Text>
+              <TouchableOpacity onPress={() => setAddQuestionImageModal({ open: false, questionId: null })}>
+                <MaterialIcons name="close" size={24} color="#607D8B" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={{ gap: 16 }}>
+                <View style={{ padding: 16, backgroundColor: '#F3E5F5', borderRadius: 12 }}>
+                  <Text style={{ fontSize: 14, color: '#9333EA', marginBottom: 8, fontWeight: '600' }}>تعليمات:</Text>
+                  <Text style={{ fontSize: 13, color: '#9333EA' }}>• أنواع الصور المدعومة: JPG, PNG, GIF</Text>
+                  <Text style={{ fontSize: 13, color: '#9333EA' }}>• حجم الصورة يجب أن يكون أقل من 5MB</Text>
+                </View>
+                {questionImagePreview ? (
+                  <View>
+                    <Image source={{ uri: questionImagePreview }} style={{ width: '100%', height: 300, borderRadius: 12, marginBottom: 12 }} contentFit="contain" />
+                    <TouchableOpacity
+                      style={{ padding: 8, backgroundColor: '#F5F5F5', borderRadius: 8, alignItems: 'center' }}
+                      onPress={pickQuestionImage}
+                    >
+                      <Text style={{ color: '#1E88E5' }}>تغيير الصورة</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={{ padding: 24, borderWidth: 2, borderColor: '#9333EA', borderStyle: 'dashed', borderRadius: 12, alignItems: 'center' }}
+                    onPress={pickQuestionImage}
+                  >
+                    <MaterialIcons name="add-photo-alternate" size={48} color="#9333EA" />
+                    <Text style={{ color: '#9333EA', marginTop: 12, fontSize: 16, fontWeight: '600' }}>اضغط هنا لاختيار الصورة</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#9333EA', flex: 1 }]}
+                onPress={uploadQuestionImage}
+                disabled={uploadingQuestionImage || !selectedQuestionImage}
+              >
+                {uploadingQuestionImage ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitButtonText}>رفع الصورة</Text>}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitButton, { backgroundColor: '#9E9E9E', flex: 1 }]}
+                onPress={() => {
+                  setAddQuestionImageModal({ open: false, questionId: null });
+                  setSelectedQuestionImage(null);
+                  setQuestionImagePreview('');
+                }}
+              >
+                <Text style={styles.submitButtonText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Exam Report Modal */}
+      <Modal visible={showReportModal} transparent animationType="slide" onRequestClose={() => setShowReportModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '90%', width: '90%' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <Text style={[styles.modalTitle, { fontSize: 20 }]}>تقرير الامتحان</Text>
+              <TouchableOpacity onPress={() => setShowReportModal(false)}>
+                <MaterialIcons name="close" size={24} color="#607D8B" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {reportLoading ? (
+                <View style={{ padding: 40, alignItems: 'center' }}>
+                  <ActivityIndicator size="large" color="#1E88E5" />
+                  <Text style={{ marginTop: 12, color: '#607D8B' }}>جاري تحميل التقرير...</Text>
+                </View>
+              ) : reportError ? (
+                <View style={{ padding: 20 }}>
+                  <MaterialIcons name="error-outline" size={48} color="#E53935" />
+                  <Text style={{ fontSize: 16, color: '#E53935', marginTop: 12, textAlign: 'right' }}>{reportError}</Text>
+                  <TouchableOpacity
+                    style={[styles.submitButton, { backgroundColor: '#1E88E5', marginTop: 16 }]}
+                    onPress={fetchExamReport}
+                  >
+                    <Text style={styles.submitButtonText}>إعادة المحاولة</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : examReport ? (
+                <View style={{ gap: 16 }}>
+                  {examReport.exam && (
+                    <View style={{ padding: 16, backgroundColor: '#E3F2FD', borderRadius: 12 }}>
+                      <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#1E88E5', marginBottom: 12 }}>معلومات الامتحان</Text>
+                      <View style={{ gap: 8 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontWeight: '600' }}>العنوان:</Text>
+                          <Text>{examReport.exam.title || 'غير محدد'}</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontWeight: '600' }}>الدرجة الكلية:</Text>
+                          <Text>{examReport.exam.totalGrade || 0}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  )}
+                  {examReport.attemptSummary && (
+                    <View style={{ padding: 16, backgroundColor: '#E8F5E9', borderRadius: 12 }}>
+                      <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#43A047', marginBottom: 12 }}>إحصائيات المحاولات</Text>
+                      <View style={{ gap: 8 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontWeight: '600' }}>إجمالي المحاولات:</Text>
+                          <Text style={{ fontWeight: 'bold', color: '#1E88E5' }}>{examReport.attemptSummary.total_attempts || 0}</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontWeight: '600' }}>المحاولات المقدمة:</Text>
+                          <Text style={{ fontWeight: 'bold', color: '#43A047' }}>{examReport.attemptSummary.submitted_attempts || 0}</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontWeight: '600' }}>المحاولات المتأخرة:</Text>
+                          <Text style={{ fontWeight: 'bold', color: '#FF9800' }}>{examReport.attemptSummary.late_attempts || 0}</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ fontWeight: '600' }}>المحاولات المنتهية:</Text>
+                          <Text style={{ fontWeight: 'bold', color: '#E53935' }}>{examReport.attemptSummary.expired_attempts || 0}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  )}
+                  {examReport.students && Array.isArray(examReport.students) && examReport.students.length > 0 && (
+                    <View style={{ padding: 16, backgroundColor: '#F5F5F5', borderRadius: 12 }}>
+                      <Text style={{ fontSize: 18, fontWeight: 'bold', marginBottom: 12 }}>قائمة الطلاب</Text>
+                      <ScrollView style={{ maxHeight: 300 }}>
+                        {examReport.students.map((student: any, idx: number) => (
+                          <View key={student.studentId || idx} style={{ padding: 12, backgroundColor: '#FFFFFF', borderRadius: 8, marginBottom: 8 }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+                              <Text style={{ fontWeight: '600' }}>{student.name || `طالب ${idx + 1}`}</Text>
+                              <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: student.passed ? '#43A047' : '#E53935' }}>
+                                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: 'bold' }}>{student.passed ? 'ناجح' : 'راسب'}</Text>
+                              </View>
+                            </View>
+                            <Text style={{ fontSize: 14, color: '#607D8B' }}>الدرجة: {student.totalGrade || 0}</Text>
+                          </View>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
+                </View>
+              ) : (
+                <View style={{ padding: 40, alignItems: 'center' }}>
+                  <MaterialIcons name="info-outline" size={48} color="#90A4AE" />
+                  <Text style={{ marginTop: 12, color: '#607D8B' }}>لم يتم تحميل التقرير بعد</Text>
+                </View>
+              )}
+            </ScrollView>
+            <TouchableOpacity
+              style={[styles.submitButton, { backgroundColor: '#9E9E9E', marginTop: 20 }]}
+              onPress={() => setShowReportModal(false)}
+            >
+              <Text style={styles.submitButtonText}>إغلاق</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </Modal>
     </View>
@@ -2489,7 +3584,6 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     backgroundColor: '#FFFFFF',
     padding: 24,
-    alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 20 },
     shadowOpacity: 0.15,

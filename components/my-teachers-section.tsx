@@ -1,10 +1,11 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import {
   ActivityIndicator,
   Dimensions,
@@ -27,6 +28,8 @@ interface Teacher {
 
 export function MyTeachersSection() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +78,7 @@ export function MyTeachersSection() {
       ) {
         // Session expired - clear storage and redirect
         try {
-          await AsyncStorage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
+          await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
           router.replace('/login');
         } catch (e) {
           console.error('Error clearing storage:', e);
@@ -96,19 +99,19 @@ export function MyTeachersSection() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1E88E5" />
-        <Text style={styles.loadingText}>جاري تحميل المدرسين...</Text>
+      <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={[styles.loadingText, { color: colors.secondary }]}>جاري تحميل المدرسين...</Text>
       </View>
     );
   }
 
   if (error && teachers.length === 0) {
     return (
-      <View style={styles.errorContainer}>
-        <MaterialIcons name="error-outline" size={48} color="#F44336" />
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={fetchTeachers}>
+      <View style={[styles.errorContainer, { backgroundColor: colors.background }]}>
+        <MaterialIcons name="error-outline" size={48} color={colors.error} />
+        <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+        <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={fetchTeachers}>
           <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
         </TouchableOpacity>
       </View>
@@ -116,19 +119,19 @@ export function MyTeachersSection() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
       <View style={styles.headerContainer}>
         <View style={styles.header}>
         <View style={styles.headerContent}>
           <View style={styles.titleContainer}>
-            <MaterialIcons name="school" size={32} color="#1E88E5" style={styles.titleIcon} />
-            <Text style={styles.title}>محاضريني</Text>
+            <MaterialIcons name="school" size={32} color={colors.primary} style={styles.titleIcon} />
+            <Text style={[styles.title, { color: colors.primary }]}>محاضريني</Text>
           </View>
-          <Text style={styles.subtitle}>جميع المدرسين المشترك معهم</Text>
+          <Text style={[styles.subtitle, { color: colors.secondary }]}>جميع المدرسين المشترك معهم</Text>
         </View>
         <TouchableOpacity
-          style={styles.searchButton}
+          style={[styles.searchButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]}
           activeOpacity={0.85}
           onPress={() => setSearchVisible(true)}
         >
@@ -151,7 +154,7 @@ export function MyTeachersSection() {
           {teachers.map((teacher) => (
             <TouchableOpacity
               key={teacher.id}
-              style={[styles.teacherCard, { width: getCardWidth() }]}
+              style={[styles.teacherCard, { width: getCardWidth(), backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
               activeOpacity={0.8}
               onPress={() => router.push(`/teacher/${teacher.id}` as never)}
             >
@@ -169,8 +172,8 @@ export function MyTeachersSection() {
                 {/* Gradient Overlay */}
                 <View style={styles.gradientOverlay} />
                 {/* Subject Badge */}
-                <View style={styles.subjectBadge}>
-                  <Text style={styles.subjectBadgeText}>📚 {teacher.subject}</Text>
+                <View style={[styles.subjectBadge, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+                  <Text style={[styles.subjectBadgeText, { color: colors.primary }]}>📚 {teacher.subject}</Text>
                 </View>
                 {/* Online Status */}
                 <View style={styles.onlineStatus} />
@@ -178,22 +181,22 @@ export function MyTeachersSection() {
 
               {/* Content Section */}
               <View style={styles.cardContent}>
-                <Text style={styles.teacherName} numberOfLines={1}>
+                <Text style={[styles.teacherName, { color: colors.text }]} numberOfLines={1}>
                   {teacher.name}
                 </Text>
 
                 {teacher.description ? (
-                  <Text style={styles.teacherDescription} numberOfLines={2}>
+                  <Text style={[styles.teacherDescription, { color: colors.secondary }]} numberOfLines={2}>
                     {teacher.description}
                   </Text>
                 ) : (
-                  <Text style={styles.teacherDescription}>
+                  <Text style={[styles.teacherDescription, { color: colors.secondary }]}>
                     محاضر متخصص في {teacher.subject}
                   </Text>
                 )}
 
                 {/* Action Button */}
-                <TouchableOpacity style={styles.actionButton} activeOpacity={0.8}>
+                <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]} activeOpacity={0.8}>
                   <MaterialIcons name="video-library" size={18} color="#FFFFFF" />
                   <Text style={styles.actionButtonText}>عرض الكورسات</Text>
                 </TouchableOpacity>
@@ -203,11 +206,11 @@ export function MyTeachersSection() {
         </ScrollView>
       ) : (
         <View style={styles.emptyState}>
-          <View style={styles.emptyIconContainer}>
-            <MaterialIcons name="person-off" size={64} color="#1E88E5" />
+          <View style={[styles.emptyIconContainer, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD' }]}>
+            <MaterialIcons name="person-off" size={64} color={colors.primary} />
           </View>
-          <Text style={styles.emptyTitle}>أنت لست مشترك مع محاضرين</Text>
-          <Text style={styles.emptyText}>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>أنت لست مشترك مع محاضرين</Text>
+          <Text style={[styles.emptyText, { color: colors.secondary }]}>
             ابدأ رحلتك التعليمية الآن! قم بالاشتراك مع محاضرين لبدء التعلم
           </Text>
         </View>
@@ -222,7 +225,6 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 0,
     direction: 'ltr',
-    backgroundColor: '#FFFFFF',
   },
   headerContainer: {
     paddingHorizontal: 20,
@@ -232,12 +234,10 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
   },
   loadingText: {
     marginTop: 16,
     fontSize: 16,
-    color: '#666',
     fontFamily: Fonts?.arabic || undefined,
     textAlign: 'center',
   },
@@ -249,13 +249,11 @@ const styles = StyleSheet.create({
   errorText: {
     marginTop: 16,
     fontSize: 16,
-    color: '#F44336',
     fontFamily: Fonts?.arabic || undefined,
     textAlign: 'center',
     marginBottom: 20,
   },
   retryButton: {
-    backgroundColor: '#1E88E5',
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 8,
@@ -292,25 +290,21 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#1E88E5',
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666',
     textAlign: 'right',
     fontFamily: Fonts?.arabic || undefined,
   },
   searchButton: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    backgroundColor: '#1E88E5',
     borderRadius: 16,
     paddingHorizontal: 16,
     paddingVertical: 10,
     gap: 6,
-    shadowColor: '#1E88E5',
     shadowOpacity: 0.3,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
@@ -330,10 +324,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',direction:'rtl'
   },
   teacherCard: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     overflow: 'hidden',
     marginRight: 0,
     direction: 'ltr',
@@ -359,11 +351,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: 12,
-    backgroundColor: '#FFFFFF',
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 12,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
@@ -372,7 +362,6 @@ const styles = StyleSheet.create({
   subjectBadgeText: {
     fontSize: 11,
     fontWeight: 'bold',
-    color: '#1E88E5',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   onlineStatus: {
@@ -397,28 +386,24 @@ const styles = StyleSheet.create({
   teacherName: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
     marginBottom: 8,
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   teacherDescription: {
     fontSize: 13,
-    color: '#666',
     textAlign: 'right',
     lineHeight: 18,
     marginBottom: 16,
     fontFamily: Fonts?.arabic || undefined,
   },
   actionButton: {
-    backgroundColor: '#1E88E5',
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 12,
     borderRadius: 12,
     gap: 8,
-    shadowColor: '#1E88E5',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -439,7 +424,6 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: '#E3F2FD',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
@@ -447,14 +431,12 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
     marginBottom: 12,
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   emptyText: {
     fontSize: 14,
-    color: '#666',
     textAlign: 'center',
     maxWidth: 300,
     fontFamily: Fonts?.arabic || undefined,

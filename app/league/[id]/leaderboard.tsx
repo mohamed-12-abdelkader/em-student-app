@@ -1,7 +1,7 @@
 import { Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -83,7 +83,7 @@ export default function LeaderboardScreen() {
         try {
             setLoading(true);
             setError(null);
-            const token = await AsyncStorage.getItem('token');
+            const token = await storage.getItem('token');
             
             const response = await baseUrl.get<LeaderboardResponse>(`/api/leagues/${id}/leaderboard`, {
                 headers: token ? { Authorization: `Bearer ${token}` } : {}

@@ -12,7 +12,8 @@ import {
   View,
 } from 'react-native';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 const featureHighlights = [
   { label: 'تقييم 4.9/5', icon: 'star-rate', color: '#FFD54F' },
@@ -22,36 +23,38 @@ const featureHighlights = [
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
 
   return (
-    <LinearGradient colors={['#E3F2FD', '#EDE7F6', '#FFF8E1']} style={styles.screen}>
-      <StatusBar style="dark" />
+    <LinearGradient colors={colorScheme === 'dark' ? [colors.surface, colors.surfaceVariant, colors.background] : ['#E3F2FD', '#EDE7F6', '#FFF8E1']} style={styles.screen}>
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <View style={styles.pattern} />
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: colors.cardBackground }]}>
           <View style={styles.decorTopRight} />
           <View style={styles.decorBottomLeft} />
           <View style={styles.logoWrapper}>
-            <LinearGradient colors={['#1E88E5', '#673AB7']} style={styles.logoCircle}>
+            <LinearGradient colors={[colors.primary, colors.primary]} style={styles.logoCircle}>
               <MaterialIcons name="menu-book" size={48} color="#FFFFFF" />
             </LinearGradient>
           </View>
 
           <View style={styles.introText}>
-            <Text style={styles.title}>مرحباً بك في منصتنا التعليمية</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, { color: colors.text }]}>مرحباً بك في منصتنا التعليمية</Text>
+            <Text style={[styles.subtitle, { color: colors.secondary }]}>
               ابدأ رحلتك التعليمية معنا. سجّل الدخول إذا كان لديك حساب، أو أنشئ حساباً
               جديداً لتستمتع بجميع المزايا.
             </Text>
           </View>
 
-          <View style={styles.questionBox}>
-            <Text style={styles.questionLabel}>هل لديك حساب من قبل؟</Text>
+          <View style={[styles.questionBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.cardBorder }]}>
+            <Text style={[styles.questionLabel, { color: colors.text }]}>هل لديك حساب من قبل؟</Text>
             <TouchableOpacity
-              style={[styles.actionButton, styles.loginButton]}
+              style={[styles.actionButton, { backgroundColor: colors.success }]}
               activeOpacity={0.9}
               onPress={() => router.push('/login')}
             >
@@ -60,7 +63,7 @@ export default function WelcomeScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.actionButton, styles.signupButton]}
+              style={[styles.actionButton, { backgroundColor: colors.primary }]}
               activeOpacity={0.9}
               onPress={() => router.push('/signup')}
             >
@@ -69,8 +72,8 @@ export default function WelcomeScreen() {
             </TouchableOpacity>
           </View>
 
-          <View style={styles.helperBox}>
-            <Text style={styles.helperText}>
+          <View style={[styles.helperBox, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD', borderColor: colors.cardBorder }]}>
+            <Text style={[styles.helperText, { color: colors.primary }]}>
               💡 غير متأكد؟ جرّب تسجيل الدخول أولاً. إن لم يكن لديك حساب سنرشدك لخطوات
               الإنشاء.
             </Text>
@@ -119,7 +122,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   card: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 32,
     padding: 24,
     shadowColor: '#1E1E1E',
@@ -172,31 +174,26 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 28,
-    color: '#1E1E1E',
     fontWeight: '800',
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   subtitle: {
     fontSize: 16,
-    color: '#4B5563',
     textAlign: 'center',
     lineHeight: 22,
     fontFamily: Fonts?.arabic || undefined,
   },
   questionBox: {
-    backgroundColor: '#F8FAFC',
     borderRadius: 24,
     padding: 16,
     gap: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     marginBottom: 16,
   },
   questionLabel: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#111827',
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
@@ -208,12 +205,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingVertical: 14,
   },
-  loginButton: {
-    backgroundColor: '#10B981',
-  },
-  signupButton: {
-    backgroundColor: '#1E88E5',
-  },
   actionButtonText: {
     color: '#FFFFFF',
     fontSize: 16,
@@ -221,15 +212,12 @@ const styles = StyleSheet.create({
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   helperBox: {
-    backgroundColor: '#E3F2FD',
     borderRadius: 16,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#BBDEFB',
     marginBottom: 24,
   },
   helperText: {
-    color: '#1E3A8A',
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,

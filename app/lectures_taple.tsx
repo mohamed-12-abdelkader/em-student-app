@@ -1,7 +1,8 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -47,6 +48,8 @@ interface Lecture {
 
 export default function LecturesTable() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const [lectures, setLectures] = useState<Lecture[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +66,7 @@ export default function LecturesTable() {
     try {
       setLoading(true);
       setError(null);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       const response = await baseUrl.get('/api/student/my-lectures', {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -153,9 +156,9 @@ export default function LecturesTable() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <View style={styles.loadingCard}>
-          <View style={styles.loadingIconContainer}>
+      <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
+        <View style={[styles.loadingCard, { backgroundColor: colors.primary, shadowColor: colors.primary }]}>
+          <View style={[styles.loadingIconContainer, { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.25)' }]}>
             <MaterialIcons name="schedule" size={48} color="#FFFFFF" />
           </View>
           <Text style={styles.loadingTitle}>جاري تحميل المحاضرات</Text>
@@ -164,12 +167,12 @@ export default function LecturesTable() {
         </View>
         {/* Skeleton Loaders */}
         {Array.from({ length: 2 }).map((_, index) => (
-          <View key={index} style={styles.skeletonCard}>
+          <View key={index} style={[styles.skeletonCard, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
             <View style={styles.skeletonHeader}>
-              <View style={styles.skeletonBadge} />
-              <View style={styles.skeletonTitle} />
+              <View style={[styles.skeletonBadge, { backgroundColor: colors.surfaceVariant }]} />
+              <View style={[styles.skeletonTitle, { backgroundColor: colors.surfaceVariant }]} />
             </View>
-            <View style={styles.skeletonProgress} />
+            <View style={[styles.skeletonProgress, { backgroundColor: colors.surfaceVariant }]} />
           </View>
         ))}
       </View>
@@ -178,10 +181,10 @@ export default function LecturesTable() {
 
   if (error) {
     return (
-      <View style={styles.errorContainer}>
-        <MaterialIcons name="error-outline" size={64} color="#F44336" />
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={fetchLectures}>
+      <View style={[styles.errorContainer, { backgroundColor: colors.background }]}>
+        <MaterialIcons name="error-outline" size={64} color={colors.error} />
+        <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+        <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={fetchLectures}>
           <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
         </TouchableOpacity>
       </View>
@@ -189,13 +192,13 @@ export default function LecturesTable() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Modern Header with Gradient */}
-      <View style={styles.headerWrapper}>
-        <View style={styles.headerGradient}>
+      <View style={[styles.headerWrapper, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+        <View style={[styles.headerGradient, { backgroundColor: colors.primary }]}>
           <View style={styles.headerContent}>
             <View style={styles.headerTop}>
-              <View style={styles.headerIconWrapper}>
+              <View style={[styles.headerIconWrapper, { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.2)' }]}>
                 <MaterialIcons name="schedule" size={36} color="#FFFFFF" />
               </View>
               <View style={styles.headerTextWrapper}>
@@ -214,44 +217,79 @@ export default function LecturesTable() {
       >
         {/* Modern Stats Cards */}
         <View style={styles.statsSection}>
-          <Text style={styles.sectionTitle}>📊 نظرة سريعة</Text>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>📊 نظرة سريعة</Text>
           <View style={styles.statsGrid}>
-            <View style={[styles.statCard, styles.statCardPrimary]}>
-              <View style={styles.statIconWrapper}>
-                <MaterialIcons name="menu-book" size={28} color="#3B82F6" />
+            <View style={[
+              styles.statCard, 
+              { 
+                backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EFF6FF', 
+                borderColor: colors.primary,
+                shadowColor: colors.shadow
+              }
+            ]}>
+              <View style={[styles.statIconWrapper, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+                <MaterialIcons name="menu-book" size={28} color={colors.primary} />
               </View>
-              <Text style={styles.statValue}>{totalCourses}</Text>
-              <Text style={styles.statLabel}>كورس</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{totalCourses}</Text>
+              <Text style={[styles.statLabel, { color: colors.secondary }]}>كورس</Text>
             </View>
-            <View style={[styles.statCard, styles.statCardPurple]}>
-              <View style={styles.statIconWrapper}>
-                <MaterialIcons name="schedule" size={28} color="#9333EA" />
+            <View style={[
+              styles.statCard, 
+              { 
+                backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#F5F3FF', 
+                borderColor: colors.tint,
+                shadowColor: colors.shadow
+              }
+            ]}>
+              <View style={[styles.statIconWrapper, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+                <MaterialIcons name="schedule" size={28} color={colors.tint} />
               </View>
-              <Text style={styles.statValue}>{totalLectures}</Text>
-              <Text style={styles.statLabel}>محاضرة</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{totalLectures}</Text>
+              <Text style={[styles.statLabel, { color: colors.secondary }]}>محاضرة</Text>
             </View>
-            <View style={[styles.statCard, styles.statCardSuccess]}>
-              <View style={styles.statIconWrapper}>
-                <MaterialIcons name="check-circle" size={28} color="#10B981" />
+            <View style={[
+              styles.statCard, 
+              { 
+                backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#ECFDF5', 
+                borderColor: colors.success,
+                shadowColor: colors.shadow
+              }
+            ]}>
+              <View style={[styles.statIconWrapper, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+                <MaterialIcons name="check-circle" size={28} color={colors.success} />
               </View>
-              <Text style={styles.statValue}>{totalWatchedVideos}</Text>
-              <Text style={styles.statLabel}>تمت مشاهدتها</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{totalWatchedVideos}</Text>
+              <Text style={[styles.statLabel, { color: colors.secondary }]}>تمت مشاهدتها</Text>
             </View>
             {totalPendingVideos > 0 ? (
-              <View style={[styles.statCard, styles.statCardWarning]}>
-                <View style={styles.statIconWrapper}>
-                  <MaterialIcons name="warning" size={28} color="#F59E0B" />
+              <View style={[
+                styles.statCard, 
+                { 
+                  backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FFFBEB', 
+                  borderColor: colors.warning,
+                  shadowColor: colors.shadow
+                }
+              ]}>
+                <View style={[styles.statIconWrapper, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+                  <MaterialIcons name="warning" size={28} color={colors.warning} />
                 </View>
-                <Text style={styles.statValue}>{totalPendingVideos}</Text>
-                <Text style={styles.statLabel}>متراكمة</Text>
+                <Text style={[styles.statValue, { color: colors.text }]}>{totalPendingVideos}</Text>
+                <Text style={[styles.statLabel, { color: colors.secondary }]}>متراكمة</Text>
               </View>
             ) : (
-              <View style={[styles.statCard, styles.statCardSuccess]}>
-                <View style={styles.statIconWrapper}>
-                  <MaterialIcons name="emoji-events" size={28} color="#10B981" />
+              <View style={[
+                styles.statCard, 
+                { 
+                  backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#ECFDF5', 
+                  borderColor: colors.success,
+                  shadowColor: colors.shadow
+                }
+              ]}>
+                <View style={[styles.statIconWrapper, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+                  <MaterialIcons name="emoji-events" size={28} color={colors.success} />
                 </View>
-                <Text style={styles.statValue}>0</Text>
-                <Text style={styles.statLabel}>لا توجد متراكمة</Text>
+                <Text style={[styles.statValue, { color: colors.text }]}>0</Text>
+                <Text style={[styles.statLabel, { color: colors.secondary }]}>لا توجد متراكمة</Text>
               </View>
             )}
           </View>
@@ -260,73 +298,121 @@ export default function LecturesTable() {
         {/* Modern Tabs */}
         {lectures.length === 0 ? (
           <View style={styles.emptyState}>
-            <View style={styles.emptyIconContainer}>
-              <MaterialIcons name="schedule" size={100} color="#3B82F6" />
+            <View style={[styles.emptyIconContainer, { backgroundColor: colors.primary, shadowColor: colors.primary }]}>
+              <MaterialIcons name="schedule" size={100} color="#FFFFFF" />
             </View>
-            <Text style={styles.emptyTitle}>لا توجد محاضرات متاحة</Text>
-            <Text style={styles.emptyText}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>لا توجد محاضرات متاحة</Text>
+            <Text style={[styles.emptyText, { color: colors.secondary }]}>
               لم يتم العثور على أي محاضرات في جدولك. تأكد من الاشتراك في الكورسات أولاً.
             </Text>
           </View>
         ) : (
           <>
             <View style={styles.tabsSection}>
-              <Text style={styles.sectionTitle}>📚 المحاضرات</Text>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>📚 المحاضرات</Text>
               <View style={styles.tabsContainer}>
                 <TouchableOpacity
-                  style={[styles.tabButton, activeTab === 'pending' && styles.tabButtonActive]}
+                  style={[
+                    styles.tabButton, 
+                    { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, shadowColor: colors.shadow },
+                    activeTab === 'pending' && { backgroundColor: colors.warning, borderColor: colors.warning, shadowColor: colors.warning }
+                  ]}
                   onPress={() => setActiveTab('pending')}
                 >
                   <MaterialIcons 
                     name="warning" 
                     size={20} 
-                    color={activeTab === 'pending' ? '#FFFFFF' : '#F59E0B'} 
+                    color={activeTab === 'pending' ? '#FFFFFF' : colors.warning} 
                   />
-                  <Text style={[styles.tabButtonText, activeTab === 'pending' && styles.tabButtonTextActive]}>
+                  <Text style={[
+                    styles.tabButtonText, 
+                    { color: colors.secondary },
+                    activeTab === 'pending' && styles.tabButtonTextActive
+                  ]}>
                     المتراكمة
                   </Text>
                   {pendingLectures.length > 0 && (
-                    <View style={[styles.tabBadge, activeTab === 'pending' && styles.tabBadgeActive]}>
-                      <Text style={[styles.tabBadgeText, activeTab === 'pending' && styles.tabBadgeTextActive]}>
+                    <View style={[
+                      styles.tabBadge, 
+                      { backgroundColor: colors.surfaceVariant },
+                      activeTab === 'pending' && { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.3)' }
+                    ]}>
+                      <Text style={[
+                        styles.tabBadgeText, 
+                        { color: colors.secondary },
+                        activeTab === 'pending' && styles.tabBadgeTextActive
+                      ]}>
                         {pendingLectures.length}
                       </Text>
                     </View>
                   )}
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.tabButton, activeTab === 'completed' && styles.tabButtonActiveCompleted]}
+                  style={[
+                    styles.tabButton, 
+                    { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, shadowColor: colors.shadow },
+                    activeTab === 'completed' && { backgroundColor: colors.success, borderColor: colors.success, shadowColor: colors.success }
+                  ]}
                   onPress={() => setActiveTab('completed')}
                 >
                   <MaterialIcons 
                     name="check-circle" 
                     size={20} 
-                    color={activeTab === 'completed' ? '#FFFFFF' : '#10B981'} 
+                    color={activeTab === 'completed' ? '#FFFFFF' : colors.success} 
                   />
-                  <Text style={[styles.tabButtonText, activeTab === 'completed' && styles.tabButtonTextActive]}>
+                  <Text style={[
+                    styles.tabButtonText, 
+                    { color: colors.secondary },
+                    activeTab === 'completed' && styles.tabButtonTextActive
+                  ]}>
                     المكتملة
                   </Text>
                   {completedLectures.length > 0 && (
-                    <View style={[styles.tabBadge, activeTab === 'completed' && styles.tabBadgeActiveCompleted]}>
-                      <Text style={[styles.tabBadgeText, activeTab === 'completed' && styles.tabBadgeTextActive]}>
+                    <View style={[
+                      styles.tabBadge, 
+                      { backgroundColor: colors.surfaceVariant },
+                      activeTab === 'completed' && { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.3)' }
+                    ]}>
+                      <Text style={[
+                        styles.tabBadgeText, 
+                        { color: colors.secondary },
+                        activeTab === 'completed' && styles.tabBadgeTextActive
+                      ]}>
                         {completedLectures.length}
                       </Text>
                     </View>
                   )}
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.tabButton, activeTab === 'all' && styles.tabButtonActiveAll]}
+                  style={[
+                    styles.tabButton, 
+                    { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, shadowColor: colors.shadow },
+                    activeTab === 'all' && { backgroundColor: colors.primary, borderColor: colors.primary, shadowColor: colors.primary }
+                  ]}
                   onPress={() => setActiveTab('all')}
                 >
                   <MaterialIcons 
                     name="list" 
                     size={20} 
-                    color={activeTab === 'all' ? '#FFFFFF' : '#3B82F6'} 
+                    color={activeTab === 'all' ? '#FFFFFF' : colors.primary} 
                   />
-                  <Text style={[styles.tabButtonText, activeTab === 'all' && styles.tabButtonTextActive]}>
+                  <Text style={[
+                    styles.tabButtonText, 
+                    { color: colors.secondary },
+                    activeTab === 'all' && styles.tabButtonTextActive
+                  ]}>
                     الكل
                   </Text>
-                  <View style={[styles.tabBadge, activeTab === 'all' && styles.tabBadgeActiveAll]}>
-                    <Text style={[styles.tabBadgeText, activeTab === 'all' && styles.tabBadgeTextActive]}>
+                  <View style={[
+                    styles.tabBadge, 
+                    { backgroundColor: colors.surfaceVariant },
+                    activeTab === 'all' && { backgroundColor: colorScheme === 'dark' ? colors.overlay : 'rgba(255, 255, 255, 0.3)' }
+                  ]}>
+                    <Text style={[
+                      styles.tabBadgeText, 
+                      { color: colors.secondary },
+                      activeTab === 'all' && styles.tabBadgeTextActive
+                    ]}>
                       {lectures.length}
                     </Text>
                   </View>
@@ -338,19 +424,19 @@ export default function LecturesTable() {
             <View style={styles.lecturesSection}>
               {getDisplayLectures().length === 0 ? (
                 <View style={styles.emptyTabState}>
-                  <View style={styles.emptyTabIcon}>
+                  <View style={[styles.emptyTabIcon, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD', shadowColor: colors.primary }]}>
                     <MaterialIcons 
                       name={activeTab === 'pending' ? 'emoji-events' : 'rocket-launch'} 
                       size={80} 
-                      color={activeTab === 'pending' ? '#10B981' : '#3B82F6'} 
+                      color={activeTab === 'pending' ? colors.success : colors.primary} 
                     />
                   </View>
-                  <Text style={styles.emptyTabTitle}>
+                  <Text style={[styles.emptyTabTitle, { color: colors.text }]}>
                     {activeTab === 'pending' 
                       ? '🎉 ممتاز! لا توجد محاضرات متراكمة'
                       : '🚀 ابدأ رحلتك التعليمية الآن!'}
                   </Text>
-                  <Text style={styles.emptyTabText}>
+                  <Text style={[styles.emptyTabText, { color: colors.secondary }]}>
                     {activeTab === 'pending'
                       ? 'رائع! لقد أكملت جميع محاضراتك بنجاح. استمر في التقدم وواصل التعلم!'
                       : 'لم تكمل أي محاضرة بعد. ابدأ بمشاهدة المحاضرات المتراكمة لتحقيق تقدم رائع!'}
@@ -365,6 +451,8 @@ export default function LecturesTable() {
                     onToggle={() => toggleLecture(lecture.id)}
                     getYouTubeThumbnail={getYouTubeThumbnail}
                     onVideoPress={(videoId) => router.push(`/video/${videoId}` as never)}
+                    colorScheme={colorScheme}
+                    colors={colors}
                   />
                 ))
               )}
@@ -382,49 +470,60 @@ interface LectureCardProps {
   onToggle: () => void;
   getYouTubeThumbnail: (url: string) => string;
   onVideoPress: (videoId: number) => void;
+  colorScheme: 'light' | 'dark';
+  colors: any;
 }
 
-function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideoPress }: LectureCardProps) {
+function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideoPress, colorScheme, colors }: LectureCardProps) {
   const remaining = lecture.statistics?.remaining_videos || 0;
   const watchPercentage = lecture.statistics?.watch_percentage || 0;
   const isPending = remaining > 0 || watchPercentage < 100;
 
   return (
-    <View style={[styles.lectureCard, isPending ? styles.lectureCardPending : styles.lectureCardCompleted]}>
+    <View style={[
+      styles.lectureCard, 
+      { 
+        backgroundColor: isPending 
+          ? (colorScheme === 'dark' ? colors.surfaceVariant : '#FFFBEB')
+          : (colorScheme === 'dark' ? colors.surfaceVariant : '#ECFDF5'),
+        borderLeftColor: isPending ? colors.warning : colors.success,
+        shadowColor: colors.shadow
+      }
+    ]}>
       <View style={styles.lectureCardContent}>
         {/* Header */}
         <View style={styles.lectureHeader}>
           <View style={styles.lectureHeaderLeft}>
             <View style={styles.lectureBadges}>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>#{lecture.position}</Text>
+              <View style={[styles.badge, { backgroundColor: colors.surfaceVariant }]}>
+                <Text style={[styles.badgeText, { color: colors.primary }]}>#{lecture.position}</Text>
               </View>
               {isPending ? (
-                <View style={[styles.badge, styles.badgeOrange]}>
+                <View style={[styles.badge, { backgroundColor: colors.warning }]}>
                   <MaterialIcons name="warning" size={12} color="#FFFFFF" />
                   <Text style={[styles.badgeText, styles.badgeTextWhite]}>متراكمة</Text>
                 </View>
               ) : (
-                <View style={[styles.badge, styles.badgeGreen]}>
+                <View style={[styles.badge, { backgroundColor: colors.success }]}>
                   <MaterialIcons name="check-circle" size={12} color="#FFFFFF" />
                   <Text style={[styles.badgeText, styles.badgeTextWhite]}>مكتملة</Text>
                 </View>
               )}
               {isPending && remaining > 0 && (
-                <View style={[styles.badge, styles.badgeRed]}>
+                <View style={[styles.badge, { backgroundColor: colors.error }]}>
                   <Text style={[styles.badgeText, styles.badgeTextWhite]}>{remaining} متبقي</Text>
                 </View>
               )}
             </View>
-            <Text style={styles.lectureTitle}>{lecture.title}</Text>
+            <Text style={[styles.lectureTitle, { color: colors.text }]}>{lecture.title}</Text>
           </View>
           <TouchableOpacity style={styles.expandButton} onPress={onToggle}>
             <MaterialIcons 
               name={expanded ? 'expand-less' : 'expand-more'} 
               size={24} 
-              color="#3B82F6" 
+              color={colors.primary} 
             />
-            <Text style={styles.expandButtonText}>{expanded ? 'إخفاء' : 'تفاصيل'}</Text>
+            <Text style={[styles.expandButtonText, { color: colors.primary }]}>{expanded ? 'إخفاء' : 'تفاصيل'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -437,21 +536,21 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
               contentFit="cover"
             />
             <View style={styles.lectureInfoText}>
-              <Text style={styles.lectureInfoLabel}>الكورس</Text>
-              <Text style={styles.lectureInfoValue} numberOfLines={1}>
+              <Text style={[styles.lectureInfoLabel, { color: colors.secondary }]}>الكورس</Text>
+              <Text style={[styles.lectureInfoValue, { color: colors.text }]} numberOfLines={1}>
                 {lecture.course?.title || 'غير محدد'}
               </Text>
             </View>
           </View>
           <View style={styles.lectureInfoItem}>
-            <View style={styles.teacherAvatar}>
+            <View style={[styles.teacherAvatar, { backgroundColor: colors.success }]}>
               <Text style={styles.teacherAvatarText}>
                 {lecture.teacher?.name?.[0] || '?'}
               </Text>
             </View>
             <View style={styles.lectureInfoText}>
-              <Text style={styles.lectureInfoLabel}>المحاضر</Text>
-              <Text style={styles.lectureInfoValue} numberOfLines={1}>
+              <Text style={[styles.lectureInfoLabel, { color: colors.secondary }]}>المحاضر</Text>
+              <Text style={[styles.lectureInfoValue, { color: colors.text }]} numberOfLines={1}>
                 {lecture.teacher?.name || 'غير محدد'}
               </Text>
             </View>
@@ -461,23 +560,23 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
         {/* Progress */}
         <View style={styles.progressContainer}>
           <View style={styles.progressHeader}>
-            <Text style={styles.progressLabel}>التقدم</Text>
+            <Text style={[styles.progressLabel, { color: colors.secondary }]}>التقدم</Text>
             <View style={styles.progressStats}>
-              <Text style={styles.progressStatGreen}>
+              <Text style={[styles.progressStat, { color: colors.success }]}>
                 {lecture.statistics?.watched_videos || 0} تمت
               </Text>
-              <Text style={[styles.progressStat, isPending && styles.progressStatOrange]}>
+              <Text style={[styles.progressStat, { color: isPending ? colors.warning : colors.secondary }]}>
                 {remaining} متبقي
               </Text>
             </View>
           </View>
-          <View style={styles.progressBar}>
+          <View style={[styles.progressBar, { backgroundColor: colors.surfaceVariant }]}>
             <View 
               style={[
                 styles.progressBarFill, 
                 { 
                   width: `${watchPercentage}%`,
-                  backgroundColor: isPending ? '#F59E0B' : '#10B981'
+                  backgroundColor: isPending ? colors.warning : colors.success
                 }
               ]} 
             />
@@ -486,8 +585,8 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
 
         {/* Videos - Collapsible */}
         {expanded && (
-          <View style={styles.videosContainer}>
-            <Text style={styles.videosTitle}>
+          <View style={[styles.videosContainer, { borderTopColor: colors.cardBorder }]}>
+            <Text style={[styles.videosTitle, { color: colors.text }]}>
               الفيديوهات ({lecture.videos?.length || 0})
             </Text>
             {lecture.videos && lecture.videos.length > 0 ? (
@@ -497,7 +596,16 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
                     key={video.id}
                     style={[
                       styles.videoCard,
-                      video.is_watched && styles.videoCardWatched
+                      { 
+                        backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#F8FAFC',
+                        borderColor: video.is_watched ? colors.success : colors.warning,
+                        shadowColor: video.is_watched ? colors.success : colors.warning
+                      },
+                      video.is_watched && { 
+                        borderColor: colors.success,
+                        backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#ECFDF5',
+                        shadowColor: colors.success
+                      }
                     ]}
                     onPress={() => onVideoPress(video.id)}
                   >
@@ -511,17 +619,17 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
                         <MaterialIcons name="play-arrow" size={24} color="#FFFFFF" />
                       </View>
                       {video.is_watched && (
-                        <View style={styles.videoWatchedBadge}>
-                          <MaterialIcons name="check-circle" size={18} color="#10B981" />
+                        <View style={[styles.videoWatchedBadge, { backgroundColor: colors.cardBackground }]}>
+                          <MaterialIcons name="check-circle" size={18} color={colors.success} />
                         </View>
                       )}
                     </View>
                     <View style={styles.videoInfo}>
-                      <Text style={styles.videoTitle} numberOfLines={2}>
+                      <Text style={[styles.videoTitle, { color: colors.text }]} numberOfLines={2}>
                         {video.title}
                       </Text>
                       {!video.is_watched && (
-                        <View style={styles.videoPendingBadge}>
+                        <View style={[styles.videoPendingBadge, { backgroundColor: colors.warning }]}>
                           <Text style={styles.videoPendingBadgeText}>لم يتم المشاهدة</Text>
                         </View>
                       )}
@@ -530,7 +638,7 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
                 ))}
               </View>
             ) : (
-              <Text style={styles.noVideosText}>لا توجد فيديوهات متاحة</Text>
+              <Text style={[styles.noVideosText, { color: colors.secondary }]}>لا توجد فيديوهات متاحة</Text>
             )}
           </View>
         )}
@@ -542,19 +650,15 @@ function LectureCard({ lecture, expanded, onToggle, getYouTubeThumbnail, onVideo
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   headerWrapper: {
-    backgroundColor: '#FFFFFF',
     paddingBottom: 0,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 5,
   },
   headerGradient: {
-    backgroundColor: '#3B82F6',
     paddingTop: 20,
     paddingBottom: 32,
     paddingHorizontal: 20,
@@ -571,10 +675,8 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,
@@ -607,7 +709,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#0F172A',
     marginBottom: 16,
     fontFamily: Fonts?.arabicBold || undefined,
     paddingHorizontal: 20,
@@ -625,42 +726,22 @@ const styles = StyleSheet.create({
   statCard: {
     flex: 1,
     minWidth: '47%',
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 20,
     alignItems: 'center',
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.1,
     shadowRadius: 12,
     elevation: 6,
     borderWidth: 2,
   },
-  statCardPrimary: {
-    borderColor: '#DBEAFE',
-    backgroundColor: '#EFF6FF',
-  },
-  statCardPurple: {
-    borderColor: '#E9D5FF',
-    backgroundColor: '#F5F3FF',
-  },
-  statCardSuccess: {
-    borderColor: '#D1FAE5',
-    backgroundColor: '#ECFDF5',
-  },
-  statCardWarning: {
-    borderColor: '#FDE68A',
-    backgroundColor: '#FFFBEB',
-  },
   statIconWrapper: {
     width: 56,
     height: 56,
     borderRadius: 16,
-    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 12,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -669,13 +750,11 @@ const styles = StyleSheet.create({
   statValue: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#0F172A',
     marginBottom: 4,
     fontFamily: Fonts?.arabicBold || undefined,
   },
   statLabel: {
     fontSize: 13,
-    color: '#64748B',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   tabsSection: {
@@ -696,70 +775,31 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 12,
     borderRadius: 14,
-    backgroundColor: '#FFFFFF',
     borderWidth: 2,
-    borderColor: '#E2E8F0',
     gap: 8,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 2,
   },
-  tabButtonActive: {
-    backgroundColor: '#F59E0B',
-    borderColor: '#F59E0B',
-    shadowColor: '#F59E0B',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  tabButtonActiveCompleted: {
-    backgroundColor: '#10B981',
-    borderColor: '#10B981',
-    shadowColor: '#10B981',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  tabButtonActiveAll: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-    shadowColor: '#3B82F6',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
   tabButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#64748B',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   tabButtonTextActive: {
     color: '#FFFFFF',
   },
   tabBadge: {
-    backgroundColor: '#F1F5F9',
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 4,
     minWidth: 28,
     alignItems: 'center',
   },
-  tabBadgeActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-  },
-  tabBadgeActiveCompleted: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-  },
-  tabBadgeActiveAll: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-  },
   tabBadgeText: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#64748B',
   },
   tabBadgeTextActive: {
     color: '#FFFFFF',
@@ -769,24 +809,14 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   lectureCard: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 24,
     marginBottom: 16,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.12,
     shadowRadius: 12,
     elevation: 6,
     borderLeftWidth: 6,
     overflow: 'hidden',
-  },
-  lectureCardPending: {
-    borderLeftColor: '#F59E0B',
-    backgroundColor: '#FFFBEB',
-  },
-  lectureCardCompleted: {
-    borderLeftColor: '#10B981',
-    backgroundColor: '#ECFDF5',
   },
   lectureCardContent: {
     padding: 20,
@@ -807,7 +837,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   badge: {
-    backgroundColor: '#DBEAFE',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 10,
@@ -815,18 +844,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  badgeOrange: {
-    backgroundColor: '#F59E0B',
-  },
-  badgeGreen: {
-    backgroundColor: '#10B981',
-  },
-  badgeRed: {
-    backgroundColor: '#EF4444',
-  },
   badgeText: {
     fontSize: 11,
-    color: '#3B82F6',
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
@@ -836,7 +855,6 @@ const styles = StyleSheet.create({
   lectureTitle: {
     fontSize: 19,
     fontWeight: 'bold',
-    color: '#0F172A',
     fontFamily: Fonts?.arabicBold || undefined,
     marginTop: 6,
     lineHeight: 26,
@@ -849,7 +867,6 @@ const styles = StyleSheet.create({
   },
   expandButtonText: {
     fontSize: 12,
-    color: '#3B82F6',
     fontFamily: Fonts?.arabic || undefined,
   },
   lectureInfo: {
@@ -872,7 +889,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#10B981',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -886,13 +902,11 @@ const styles = StyleSheet.create({
   },
   lectureInfoLabel: {
     fontSize: 11,
-    color: '#64748B',
     fontFamily: Fonts?.arabic || undefined,
   },
   lectureInfoValue: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#0F172A',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   progressContainer: {
@@ -906,7 +920,6 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontSize: 12,
-    color: '#64748B',
     fontFamily: Fonts?.arabic || undefined,
   },
   progressStats: {
@@ -915,19 +928,11 @@ const styles = StyleSheet.create({
   },
   progressStat: {
     fontSize: 11,
-    color: '#64748B',
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
-  progressStatGreen: {
-    color: '#10B981',
-  },
-  progressStatOrange: {
-    color: '#F59E0B',
-  },
   progressBar: {
     height: 10,
-    backgroundColor: '#E2E8F0',
     borderRadius: 5,
     overflow: 'hidden',
   },
@@ -939,12 +944,10 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
   },
   videosTitle: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#0F172A',
     marginBottom: 12,
     fontFamily: Fonts?.arabicBold || undefined,
   },
@@ -953,23 +956,14 @@ const styles = StyleSheet.create({
   },
   videoCard: {
     flexDirection: 'row-reverse',
-    backgroundColor: '#F8FAFC',
     borderRadius: 16,
     padding: 14,
     borderWidth: 2,
-    borderColor: '#F59E0B',
     gap: 14,
-    shadowColor: '#F59E0B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
-  },
-  videoCardWatched: {
-    borderColor: '#10B981',
-    backgroundColor: '#ECFDF5',
-    shadowColor: '#10B981',
-    opacity: 0.9,
   },
   videoThumbnailContainer: {
     position: 'relative',
@@ -1004,7 +998,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 4,
     right: 4,
-    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     padding: 2,
   },
@@ -1015,14 +1008,12 @@ const styles = StyleSheet.create({
   videoTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#0F172A',
     marginBottom: 6,
     fontFamily: Fonts?.arabicSemiBold || undefined,
     lineHeight: 20,
   },
   videoPendingBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#F59E0B',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -1034,7 +1025,6 @@ const styles = StyleSheet.create({
   },
   noVideosText: {
     fontSize: 14,
-    color: '#64748B',
     textAlign: 'center',
     paddingVertical: 16,
     fontFamily: Fonts?.arabic || undefined,
@@ -1049,11 +1039,9 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 70,
-    backgroundColor: '#3B82F6',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 28,
-    shadowColor: '#3B82F6',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.3,
     shadowRadius: 12,
@@ -1062,14 +1050,12 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#0F172A',
     marginBottom: 12,
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   emptyText: {
     fontSize: 16,
-    color: '#64748B',
     textAlign: 'center',
     maxWidth: 320,
     lineHeight: 24,
@@ -1085,11 +1071,9 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: '#E3F2FD',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
-    shadowColor: '#3B82F6',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,
@@ -1098,14 +1082,12 @@ const styles = StyleSheet.create({
   emptyTabTitle: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#0F172A',
     marginBottom: 12,
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   emptyTabText: {
     fontSize: 15,
-    color: '#64748B',
     textAlign: 'center',
     maxWidth: 320,
     lineHeight: 22,
@@ -1113,17 +1095,14 @@ const styles = StyleSheet.create({
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
     paddingTop: 20,
   },
   loadingCard: {
-    backgroundColor: '#3B82F6',
     borderRadius: 24,
     padding: 32,
     alignItems: 'center',
     marginBottom: 24,
     marginHorizontal: 20,
-    shadowColor: '#3B82F6',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.3,
     shadowRadius: 12,
@@ -1133,7 +1112,6 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
@@ -1155,12 +1133,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   skeletonCard: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 20,
     marginHorizontal: 20,
     marginBottom: 16,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -1176,36 +1152,30 @@ const styles = StyleSheet.create({
     width: 60,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#E2E8F0',
   },
   skeletonTitle: {
     flex: 1,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#E2E8F0',
   },
   skeletonProgress: {
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#E2E8F0',
   },
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
     padding: 20,
   },
   errorText: {
     marginTop: 16,
     fontSize: 18,
-    color: '#F44336',
     fontFamily: Fonts?.arabicBold || undefined,
     textAlign: 'center',
     marginBottom: 20,
   },
   retryButton: {
-    backgroundColor: '#3B82F6',
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 12,

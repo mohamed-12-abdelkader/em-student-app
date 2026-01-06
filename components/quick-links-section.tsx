@@ -1,4 +1,5 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -15,10 +16,12 @@ interface QuickLink {
 }
 
 const { width } = Dimensions.get('window');
-const CARD_WIDTH = (width - 90) / 2.15;
+const CARD_WIDTH = (width - 100) / 3.2;
 
 const QuickLinksSection = () => {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
 
   // blue.500 = #3B82F6
   const blue500 = '#3B82F6';
@@ -26,56 +29,56 @@ const QuickLinksSection = () => {
   const quickLinks: QuickLink[] = [
       {
       to: '/messages',
-      icon: <Ionicons name="chatbubble-ellipses" size={34} color="#FFFFFF" />,
+      icon: <Ionicons name="chatbubble-ellipses" size={22} color="#FFFFFF" />,
       label: 'الرسائل',
       gradientColors: [blue500, '#93C5FD'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/profile',
-      icon: <Ionicons name="person-circle" size={36} color="#FFFFFF" />,
+      icon: <Ionicons name="person-circle" size={22} color="#FFFFFF" />,
       label: 'الملف الشخصي',
       gradientColors: [blue500, '#60A5FA'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/social',
-      icon: <MaterialCommunityIcons name="account-group" size={34} color="#FFFFFF" />,
+      icon: <MaterialCommunityIcons name="account-group" size={22} color="#FFFFFF" />,
       label: 'EM Social',
       gradientColors: [blue500, '#93C5FD'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/lectures_taple',
-      icon: <MaterialCommunityIcons name="calendar-clock" size={34} color="#FFFFFF" />,
+      icon: <MaterialCommunityIcons name="calendar-clock" size={22} color="#FFFFFF" />,
       label: 'جدول المحاضرات',
       gradientColors: ['#2563EB', blue500],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/question_bank',
-      icon: <MaterialCommunityIcons name="bookshelf" size={34} color="#FFFFFF" />,
+      icon: <MaterialCommunityIcons name="bookshelf" size={22} color="#FFFFFF" />,
       label: 'بنك الأسئلة',
       gradientColors: [blue500, '#60A5FA'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/results',
-      icon: <MaterialCommunityIcons name="chart-line" size={36} color="#FFFFFF" />,
+      icon: <MaterialCommunityIcons name="chart-line" size={22} color="#FFFFFF" />,
       label: 'نتائج الامتحانات',
       gradientColors: ['#1D4ED8', blue500],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/packages',
-      icon: <FontAwesome5 name="gift" size={32} color="#FFFFFF" />,
+      icon: <FontAwesome5 name="gift" size={20} color="#FFFFFF" />,
       label: 'الباقات',
       gradientColors: [blue500, '#93C5FD'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
       to: '/general-courses',
-      icon: <MaterialCommunityIcons name="book-open-variant" size={34} color="#FFFFFF" />,
+      icon: <MaterialCommunityIcons name="book-open-variant" size={22} color="#FFFFFF" />,
       label: 'كورسات عامة',
       gradientColors: [blue500, '#60A5FA'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
@@ -83,9 +86,16 @@ const QuickLinksSection = () => {
   
     {
       to: '/leagues',
-      icon: <MaterialCommunityIcons name="tournament" size={34} color="#FFFFFF" />,
+      icon: <MaterialCommunityIcons name="tournament" size={22} color="#FFFFFF" />,
       label: 'الدوريات',
       gradientColors: [blue500, '#60A5FA'],
+      cardBackground: 'rgba(59, 130, 246, 0.08)',
+    },
+    {
+      to: '/ai-learning',
+      icon: <MaterialCommunityIcons name="robot" size={22} color="#FFFFFF" />,
+      label: 'التعلم التفاعلي',
+      gradientColors: [blue500, '#93C5FD'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
   
@@ -96,7 +106,7 @@ const QuickLinksSection = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -136,7 +146,7 @@ const QuickLinksSection = () => {
                 activeOpacity={1}
               >
                 {/* Main Background */}
-                <View style={styles.cardBackground} />
+                <View style={[styles.cardBackground, { backgroundColor: colors.cardBackground }]} />
 
                 {/* Gradient Overlay */}
                 <LinearGradient
@@ -149,17 +159,17 @@ const QuickLinksSection = () => {
                 {/* Decorative Background Elements */}
                 <View style={[styles.decorativeBlob, {
                   backgroundColor: link.gradientColors[0] + '10',
-                  top: -50,
-                  right: -50,
-                  width: 140,
-                  height: 140,
+                  top: -40,
+                  right: -40,
+                  width: 100,
+                  height: 100,
                 }]} />
                 <View style={[styles.decorativeBlob, {
                   backgroundColor: link.gradientColors[1] + '10',
-                  bottom: -40,
-                  left: -40,
-                  width: 120,
-                  height: 120,
+                  bottom: -30,
+                  left: -30,
+                  width: 90,
+                  height: 90,
                 }]} />
 
                 {/* Top Gradient Bar */}
@@ -198,7 +208,7 @@ const QuickLinksSection = () => {
                 
                 {/* Label Section */}
                 <View style={styles.labelSection}>
-                  <Text style={styles.linkLabel} numberOfLines={2}>
+                  <Text style={[styles.linkLabel, { color: colors.text }]} numberOfLines={2}>
                     {link.label}
                   </Text>
                 </View>
@@ -207,7 +217,7 @@ const QuickLinksSection = () => {
               
                 {/* Subtle Border Glow */}
                 <View style={[styles.borderGlow, {
-                  borderColor: link.gradientColors[0] + '25',
+                  borderColor: colorScheme === 'dark' ? colors.cardBorder : link.gradientColors[0] + '25',
                 }]} />
               </TouchableOpacity>
             </Animated.View>
@@ -221,27 +231,24 @@ const QuickLinksSection = () => {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    marginBottom: 36,
     paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
   },
   scrollView: {
     flexGrow: 0,
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    gap: 20,
-    paddingRight: 20,
+    paddingHorizontal: 16,
+    gap: 12,
+    paddingRight: 16,
   },
   cardWrapper: {
-    marginVertical: 8,
+    marginVertical: 6,
   },
   linkCard: {
     width: CARD_WIDTH,
-    height: 150,
-    borderRadius: 36,
+    height: 100,
+    borderRadius: 20,
     padding: 0,
-    backgroundColor: '#FFFFFF',
     position: 'relative',
     overflow: 'hidden',
   },
@@ -251,8 +258,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 36,
+    borderRadius: 20,
   },
   cardGradient: {
     position: 'absolute',
@@ -260,42 +266,42 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 36,
+    borderRadius: 20,
   },
   decorativeBlob: {
     position: 'absolute',
     borderRadius: 1000,
-    opacity: 0.7,
+    opacity: 0.6,
   },
   topGradientBar: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: 6,
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
+    height: 3,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
   },
   iconSection: {
-    paddingTop: 18,
-    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 4,
     position: 'relative',
     zIndex: 2,
   },
   iconGlow: {
     position: 'absolute',
-    width: 80,
-    height: 80,
-    borderRadius: 24,
+    width: 48,
+    height: 48,
+    borderRadius: 14,
     zIndex: 1,
   },
   iconGradient: {
-    width: 70,
-    height: 70,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 2,
@@ -308,24 +314,24 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 22,
+    borderRadius: 12,
   },
   labelSection: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 10,
     paddingBottom: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 40,
+    minHeight: 28,
     zIndex: 2,
   },
   linkLabel: {
-    fontSize: 15,
+    fontSize: 11.5,
     color: '#0F172A',
     textAlign: 'center',
     fontWeight: '700',
-    lineHeight: 20,
+    lineHeight: 16,
     fontFamily: Fonts?.arabicBold || 'System',
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
   bottomSection: {
     position: 'absolute',
@@ -346,10 +352,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 36,
-    borderWidth: 2,
-    borderColor: 'rgba(0, 0, 0, 0.05)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 0, 0, 0.04)',
   },
 });
 
 export { QuickLinksSection };
+

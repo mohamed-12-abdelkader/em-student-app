@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -15,7 +15,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
 
 interface ExamGrade {
@@ -36,6 +37,8 @@ export const options = {
 
 export default function GradesScreen() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme] as any;
 
   const [exams, setExams] = useState<ExamGrade[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,7 +54,7 @@ export default function GradesScreen() {
           setRefreshing(true);
         }
         setError(null);
-        const token = await AsyncStorage.getItem('token');
+        const token = await storage.getItem('token');
         const response = await baseUrl.get<{ exams?: ExamGrade[] }>('api/course/my-exam-grades', {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
@@ -110,79 +113,95 @@ export default function GradesScreen() {
 
   const renderLoading = () => (
     <View style={styles.center}>
-      <ActivityIndicator size="large" color="#1E88E5" />
-      <Text style={styles.centerText}>جاري تحميل الدرجات...</Text>
+      <ActivityIndicator size="large" color={colors.primary} />
+      <Text style={[styles.centerText, { color: colors.secondary }]}>جاري تحميل الدرجات...</Text>
     </View>
   );
 
   const renderError = () => (
     <View style={styles.center}>
-      <MaterialIcons name="error-outline" size={48} color="#EF4444" />
-      <Text style={styles.errorText}>{error}</Text>
-      <TouchableOpacity style={styles.retryButton} onPress={() => fetchGrades()}>
+      <MaterialIcons name="error-outline" size={48} color={colors.error} />
+      <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+      <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => fetchGrades()}>
         <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
       </TouchableOpacity>
     </View>
   );
 
   const renderEmptyState = () => (
-    <View style={styles.emptyState}>
-      <MaterialIcons name="hourglass-empty" size={52} color="#94A3B8" />
-      <Text style={styles.emptyTitle}>لا توجد نتائج حتى الآن</Text>
-      <Text style={styles.emptySubtitle}>ابدأ بالاشتراك في كورساتك وأكمل الامتحانات لعرض النتائج هنا.</Text>
+    <View style={[styles.emptyState, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+      <MaterialIcons name="hourglass-empty" size={52} color={colors.secondary} />
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>لا توجد نتائج حتى الآن</Text>
+      <Text style={[styles.emptySubtitle, { color: colors.secondary }]}>ابدأ بالاشتراك في كورساتك وأكمل الامتحانات لعرض النتائج هنا.</Text>
     </View>
   );
 
   const renderExamCard = (exam: ExamGrade, index: number) => {
     const isSubmitted = exam.status === 'submitted';
     const isPassed = !!exam.passed;
-    const gradientColors = isSubmitted
+    const gradientColors: [string, string] = isSubmitted
       ? isPassed
-        ? ['#ECFDF5', '#FFFFFF']
-        : ['#FEF2F2', '#FFFFFF']
-      : ['#E3F2FD', '#FFFFFF'];
+        ? colorScheme === 'dark' 
+          ? [colors.surfaceVariant, colors.cardBackground]
+          : ['#ECFDF5', '#FFFFFF']
+        : colorScheme === 'dark'
+          ? [colors.surfaceVariant, colors.cardBackground]
+          : ['#FEF2F2', '#FFFFFF']
+      : colorScheme === 'dark'
+        ? [colors.surfaceVariant, colors.cardBackground]
+        : ['#E3F2FD', '#FFFFFF'];
 
     const scorePercentage =
       isSubmitted && exam.total_grade ? Math.min(100, Math.round(((exam.student_grade ?? 0) / exam.total_grade) * 100)) : 0;
 
     return (
       <View key={`${exam.exam_id}-${index}`} style={styles.examCardWrapper}>
-        <LinearGradient colors={gradientColors} style={styles.examCard}>
+        <LinearGradient colors={gradientColors} style={[styles.examCard, { backgroundColor: colors.cardBackground }]}>
           <View style={styles.examCardHeader}>
-            <View style={styles.examIconWrapper}>
+            <View style={[styles.examIconWrapper, { backgroundColor: colors.surfaceVariant }]}>
               <MaterialIcons
                 name={exam.exam_type === 'course' ? 'school' : 'quiz'}
                 size={24}
-                color={exam.exam_type === 'course' ? '#7C3AED' : '#1E88E5'}
+                color={exam.exam_type === 'course' ? '#7C3AED' : colors.primary}
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.examTitle}>{exam.exam_title}</Text>
-              <Text style={styles.examCourse}>{exam.course_title || 'كورساتي'}</Text>
+              <Text style={[styles.examTitle, { color: colors.text }]}>{exam.exam_title}</Text>
+              <Text style={[styles.examCourse, { color: colors.secondary }]}>{exam.course_title || 'كورساتي'}</Text>
             </View>
-            <View style={[styles.typeBadge, exam.exam_type === 'course' ? styles.courseBadge : styles.lectureBadge]}>
-              <Text style={styles.typeBadgeText}>{exam.exam_type === 'course' ? 'امتحان شامل' : 'امتحان محاضرة'}</Text>
+            <View style={[
+              styles.typeBadge, 
+              { backgroundColor: exam.exam_type === 'course' 
+                ? (colorScheme === 'dark' ? colors.surfaceVariant : '#F3E8FF')
+                : (colorScheme === 'dark' ? colors.surfaceVariant : '#DBEAFE')
+              }
+            ]}>
+              <Text style={[styles.typeBadgeText, { color: colors.primary }]}>{exam.exam_type === 'course' ? 'امتحان شامل' : 'امتحان محاضرة'}</Text>
             </View>
           </View>
 
           <View style={styles.examStatsRow}>
-            <View style={styles.statPill}>
+            <View style={[styles.statPill, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
               <MaterialIcons name="star-rate" size={18} color="#F59E0B" />
-              <Text style={styles.statLabel}>الدرجة الكلية</Text>
-              <Text style={styles.statValue}>{exam.total_grade ?? '--'}</Text>
+              <Text style={[styles.statLabel, { color: colors.secondary }]}>الدرجة الكلية</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{exam.total_grade ?? '--'}</Text>
             </View>
-            <View style={styles.statPill}>
-              <MaterialIcons name="schedule" size={18} color="#0EA5E9" />
-              <Text style={styles.statLabel}>آخر تحديث</Text>
-              <Text style={styles.statValue}>{formatDate(exam.submitted_at)}</Text>
+            <View style={[styles.statPill, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+              <MaterialIcons name="schedule" size={18} color={colors.primary} />
+              <Text style={[styles.statLabel, { color: colors.secondary }]}>آخر تحديث</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{formatDate(exam.submitted_at)}</Text>
             </View>
             <View
               style={[
                 styles.statusPill,
-                isSubmitted ? (isPassed ? styles.statusSuccess : styles.statusFail) : styles.statusPending,
+                isSubmitted 
+                  ? (isPassed 
+                      ? { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#DCFCE7' }
+                      : { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FEE2E2' })
+                  : { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FEF3C7' }
               ]}
             >
-              <Text style={styles.statusText}>
+              <Text style={[styles.statusText, { color: colors.text }]}>
                 {isSubmitted ? (isPassed ? 'تم النجاح' : 'تم التسليم') : 'لم يتم التسليم'}
               </Text>
             </View>
@@ -190,20 +209,24 @@ export default function GradesScreen() {
 
           <View style={styles.examFooter}>
             {isSubmitted ? (
-              <View style={styles.scoreCircle}>
-                <Text style={styles.scoreCircleValue}>{exam.student_grade ?? '--'}</Text>
-                <Text style={styles.scoreCircleLabel}>من {exam.total_grade ?? '--'}</Text>
-                <View style={[styles.scoreProgress, { width: `${scorePercentage}%` }]} />
+              <View style={[styles.scoreCircle, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+                <Text style={[styles.scoreCircleValue, { color: colors.text }]}>{exam.student_grade ?? '--'}</Text>
+                <Text style={[styles.scoreCircleLabel, { color: colors.secondary }]}>من {exam.total_grade ?? '--'}</Text>
+                <View style={[styles.scoreProgress, { width: `${scorePercentage}%`, backgroundColor: colors.primary }]} />
               </View>
             ) : (
-              <View style={styles.pendingInfo}>
-                <MaterialIcons name="info-outline" size={20} color="#0284C7" />
-                <Text style={styles.pendingText}>لم تُسلم الامتحان بعد. اضغط للبدء الآن.</Text>
+              <View style={[styles.pendingInfo, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EFF6FF', borderColor: colors.cardBorder }]}>
+                <MaterialIcons name="info-outline" size={20} color={colors.primary} />
+                <Text style={[styles.pendingText, { color: colors.primary }]}>لم تُسلم الامتحان بعد. اضغط للبدء الآن.</Text>
               </View>
             )}
 
             <TouchableOpacity
-              style={[styles.examButton, isSubmitted && styles.examButtonDisabled]}
+              style={[
+                styles.examButton, 
+                { backgroundColor: colors.primary },
+                isSubmitted && { backgroundColor: colors.surfaceVariant, opacity: 0.6 }
+              ]}
               onPress={() => handleStartExam(exam)}
               disabled={isSubmitted}
             >
@@ -221,11 +244,11 @@ export default function GradesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#1E88E5" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
         showsVerticalScrollIndicator={false}
       >
         {loading ? (
@@ -234,7 +257,7 @@ export default function GradesScreen() {
           renderError()
         ) : (
           <>
-            <LinearGradient colors={['#1E88E5', '#2563EB']} style={styles.heroCard}>
+            <LinearGradient colors={[colors.primary, colors.primary]} style={styles.heroCard}>
               <View style={styles.heroContent}>
                 <View style={styles.heroTextWrapper}>
                   <Text style={styles.heroTitle}>لوحة درجاتك</Text>
@@ -257,8 +280,8 @@ export default function GradesScreen() {
               </View>
             </LinearGradient>
 
-            <Text style={styles.sectionTitle}>نتائج الامتحانات</Text>
-            <Text style={styles.sectionSubtitle}>كل الامتحانات المرتبطة بكورساتك النشطة</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>نتائج الامتحانات</Text>
+            <Text style={[styles.sectionSubtitle, { color: colors.secondary }]}>كل الامتحانات المرتبطة بكورساتك النشطة</Text>
 
             {!exams.length ? renderEmptyState() : exams.map(renderExamCard)}
           </>
@@ -271,7 +294,6 @@ export default function GradesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F7FB',
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -284,13 +306,11 @@ const styles = StyleSheet.create({
   },
   centerText: {
     marginTop: 12,
-    color: '#64748B',
     fontSize: 16,
     fontFamily: Fonts?.arabic || undefined,
   },
   errorText: {
     marginTop: 16,
-    color: '#B91C1C',
     fontSize: 16,
     fontFamily: Fonts?.arabic || undefined,
     textAlign: 'center',
@@ -300,7 +320,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 16,
-    backgroundColor: '#1E88E5',
   },
   retryButtonText: {
     color: '#FFFFFF',
@@ -312,20 +331,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 24,
     borderRadius: 24,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   emptyTitle: {
     marginTop: 16,
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#1E293B',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   emptySubtitle: {
     marginTop: 6,
-    color: '#64748B',
     fontSize: 14,
     textAlign: 'center',
     fontFamily: Fonts?.arabic || undefined,
@@ -377,13 +392,11 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 20,
-    color: '#0F172A',
     fontWeight: 'bold',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   sectionSubtitle: {
     marginTop: 4,
-    color: '#94A3B8',
     fontSize: 14,
     marginBottom: 16,
     fontFamily: Fonts?.arabic || undefined,
@@ -394,7 +407,6 @@ const styles = StyleSheet.create({
   examCard: {
     borderRadius: 28,
     padding: 20,
-    backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.05,
@@ -411,7 +423,6 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 16,
-    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -422,14 +433,12 @@ const styles = StyleSheet.create({
   },
   examTitle: {
     fontSize: 18,
-    color: '#0F172A',
     fontWeight: 'bold',
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   examCourse: {
     fontSize: 14,
-    color: '#64748B',
     textAlign: 'right',
     marginTop: 4,
     fontFamily: Fonts?.arabic || undefined,
@@ -439,15 +448,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 14,
   },
-  courseBadge: {
-    backgroundColor: '#F3E8FF',
-  },
-  lectureBadge: {
-    backgroundColor: '#DBEAFE',
-  },
   typeBadgeText: {
     fontSize: 12,
-    color: '#1E3A8A',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   examStatsRow: {
@@ -463,18 +465,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 16,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   statLabel: {
     fontSize: 13,
-    color: '#475569',
     fontFamily: Fonts?.arabic || undefined,
   },
   statValue: {
     fontSize: 14,
-    color: '#0F172A',
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
@@ -485,17 +483,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 10,
   },
-  statusSuccess: {
-    backgroundColor: '#DCFCE7',
-  },
-  statusFail: {
-    backgroundColor: '#FEE2E2',
-  },
-  statusPending: {
-    backgroundColor: '#FEF3C7',
-  },
   statusText: {
-    color: '#0F172A',
     fontSize: 14,
     fontWeight: 'bold',
     fontFamily: Fonts?.arabicBold || undefined,
@@ -510,20 +498,16 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     padding: 12,
-    backgroundColor: '#FFFFFF',
   },
   scoreCircleValue: {
     fontSize: 24,
-    color: '#0F172A',
     fontWeight: 'bold',
     textAlign: 'center',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   scoreCircleLabel: {
     fontSize: 13,
-    color: '#94A3B8',
     textAlign: 'center',
     marginTop: 4,
     fontFamily: Fonts?.arabic || undefined,
@@ -532,7 +516,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
     height: 6,
     borderRadius: 999,
-    backgroundColor: '#1E88E5',
   },
   pendingInfo: {
     flex: 1,
@@ -542,12 +525,9 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    backgroundColor: '#EFF6FF',
   },
   pendingText: {
     flex: 1,
-    color: '#0369A1',
     fontSize: 13,
     fontFamily: Fonts?.arabic || undefined,
   },
@@ -556,14 +536,10 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingVertical: 14,
     paddingHorizontal: 18,
-    backgroundColor: '#1E88E5',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-  },
-  examButtonDisabled: {
-    backgroundColor: '#CBD5F5',
   },
   examButtonText: {
     color: '#FFFFFF',

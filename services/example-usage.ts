@@ -1,6 +1,6 @@
 // Example: How to use baseUrl in your services
 import baseUrl from './api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 
 // Example API service functions
 export const userService = {
@@ -27,10 +27,10 @@ export const userService = {
         password,
       });
       
-      // Save token to AsyncStorage
+      // Save token to storage
       if (response.data.token) {
-        await AsyncStorage.setItem('token', response.data.token);
-        await AsyncStorage.setItem('user', JSON.stringify(response.data.user));
+        await storage.setItem('token', response.data.token);
+        await storage.setItem('user', JSON.stringify(response.data.user));
       }
       
       return response.data;

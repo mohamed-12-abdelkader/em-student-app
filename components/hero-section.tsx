@@ -1,11 +1,14 @@
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export function HeroSection() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
 
   return (
     <View style={styles.container}>
@@ -14,8 +17,8 @@ export function HeroSection() {
       
       <View style={styles.contentContainer}>
         {/* Top Banner */}
-        <TouchableOpacity style={styles.topBanner} activeOpacity={0.8}>
-          <Text style={styles.topBannerText}>منصة التعليم الرائدة في مصر والوطن العربي</Text>
+        <TouchableOpacity style={[styles.topBanner, { backgroundColor: colors.cardBackground }]} activeOpacity={0.8}>
+          <Text style={[styles.topBannerText, { color: colors.text }]}>منصة التعليم الرائدة في مصر والوطن العربي</Text>
           <IconSymbol name="arrow.right" size={16} color="#FF6B35" />
         </TouchableOpacity>
 
@@ -58,30 +61,30 @@ export function HeroSection() {
           </TouchableOpacity>
         </View>
 
-        {/* Feature Cards */}
+          {/* Feature Cards */}
         <View style={styles.featuresContainer}>
-          <View style={styles.featureCard}>
+          <View style={[styles.featureCard, { backgroundColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#64B5F6' }]}>
             <View style={styles.featureContent}>
               <Text style={styles.featureText}>تعلم ذكي بالذكاء الاصطناعي</Text>
               <IconSymbol name="brain.head.profile" size={24} color="#FF6B35" />
             </View>
           </View>
 
-          <View style={styles.featureCard}>
+          <View style={[styles.featureCard, { backgroundColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#64B5F6' }]}>
             <View style={styles.featureContent}>
               <Text style={styles.featureText}>محاضرون محترفون معتمدون</Text>
               <IconSymbol name="star.fill" size={24} color="#FF6B35" />
             </View>
           </View>
 
-          <View style={styles.featureCard}>
+          <View style={[styles.featureCard, { backgroundColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#64B5F6' }]}>
             <View style={styles.featureContent}>
               <Text style={styles.featureText}>شهادات معتمدة ومعترف بها</Text>
               <IconSymbol name="trophy.fill" size={24} color="#FF6B35" />
             </View>
           </View>
 
-          <View style={styles.featureCard}>
+          <View style={[styles.featureCard, { backgroundColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#64B5F6' }]}>
             <View style={styles.featureContent}>
               <Text style={styles.featureText}>محتوى تعليمي متميز</Text>
               <IconSymbol name="book.fill" size={24} color="#FF6B35" />
@@ -112,7 +115,6 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   topBanner: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     padding: 16,
     flexDirection: 'row-reverse',
@@ -128,7 +130,6 @@ const styles = StyleSheet.create({
   },
   topBannerText: {
     fontSize: 14,
-    color: '#11181C',
     fontWeight: '600',
     textAlign: 'right',
     fontFamily: Fonts?.arabicSemiBold || undefined,
@@ -214,7 +215,6 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   featureCard: {
-    backgroundColor: '#64B5F6',
     borderRadius: 12,
     padding: 16,
     shadowColor: '#000',

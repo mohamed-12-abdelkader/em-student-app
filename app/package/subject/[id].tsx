@@ -1,10 +1,11 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     Animated,
+    Linking,
     RefreshControl,
     ScrollView,
     StyleSheet,
@@ -47,13 +48,24 @@ interface LessonAssignment {
   updated_at: string;
 }
 
-interface LessonLive {
+interface LessonExam {
   id: number;
   title: string;
-  start_time?: string;
-  end_time?: string;
-  is_live?: boolean;
-  recording_url?: string;
+  description?: string;
+  total_grade?: number;
+  duration?: number;
+  duration_minutes?: number;
+  created_at?: string;
+}
+
+interface LessonFile {
+  id: number;
+  title?: string;
+  name?: string;
+  description?: string;
+  file_url?: string;
+  url?: string;
+  created_at?: string;
 }
 
 interface Lesson {
@@ -68,57 +80,60 @@ interface Lesson {
   updated_at: string;
   videos?: LessonVideo[];
   assignments?: LessonAssignment[];
-  live_sessions?: LessonLive[];
+  exams?: LessonExam[];
+  files?: LessonFile[];
+  // keep optional in case backend still returns it
+  live_sessions?: Array<{
+    id: number;
+    title: string;
+    start_time?: string;
+    end_time?: string;
+    is_live?: boolean;
+    recording_url?: string;
+  }>;
 }
 
 // Helper to check if lesson has content
 const lessonHasVideo = (lesson: Lesson): boolean => {
-  return lesson.videos && lesson.videos.length > 0;
+  return !!lesson.videos?.length;
 };
 
 const lessonHasAssignment = (lesson: Lesson): boolean => {
-  return lesson.assignments && lesson.assignments.length > 0;
+  return !!lesson.assignments?.length;
+};
+
+const lessonHasExam = (lesson: Lesson): boolean => {
+  return !!lesson.exams?.length;
+};
+
+const lessonHasFile = (lesson: Lesson): boolean => {
+  return !!lesson.files?.length;
 };
 
 const lessonHasLive = (lesson: Lesson): boolean => {
-  return lesson.live_sessions && lesson.live_sessions.length > 0;
+  return !!lesson.live_sessions?.length;
 };
 
-interface Exam {
+interface GroupInfo {
   id: number;
-  title: string;
-  description?: string;
-  total_grade?: number;
-  duration?: number;
-  created_at: string;
-}
-
-interface Note {
-  id: number;
-  title: string;
-  description?: string;
-  file_url?: string;
-  created_at: string;
+  name: string;
 }
 
 interface SubjectResponse {
   item: Subject;
 }
 
-interface LessonsResponse {
+interface SubjectContentResponse {
   success: boolean;
-  lessons: Lesson[];
-  total: number;
-}
-
-interface ExamsResponse {
-  exams: Exam[];
-  total: number;
-}
-
-interface NotesResponse {
-  notes: Note[];
-  total: number;
+  group?: GroupInfo;
+  // New backend shape (group-level general content without lesson linkage)
+  group_files?: LessonFile[];
+  group_exams?: LessonExam[];
+  // Backward/alternate shapes
+  files?: LessonFile[];
+  exams?: LessonExam[];
+  lessons?: Lesson[];
+  message?: string;
 }
 
 // ==================== Main Component ====================
@@ -136,19 +151,31 @@ export default function SubjectDetailsScreen() {
 
   const [subjectData, setSubjectData] = useState<Subject | null>(null);
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [exams, setExams] = useState<Exam[]>([]);
-  const [notes, setNotes] = useState<Note[]>([]);
+  const [group, setGroup] = useState<GroupInfo | null>(null);
+  const [exams, setExams] = useState<Array<LessonExam & { lesson_id?: number; lesson_title?: string }>>([]);
+  const [files, setFiles] = useState<Array<LessonFile & { lesson_id?: number; lesson_title?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [lessonsLoading, setLessonsLoading] = useState(true);
   const [examsLoading, setExamsLoading] = useState(true);
-  const [notesLoading, setNotesLoading] = useState(true);
+  const [filesLoading, setFilesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTabs, setActiveTabs] = useState<Record<number, 'video' | 'assignment' | 'live'>>({});
+  const [activeTabs, setActiveTabs] = useState<Record<number, 'video' | 'assignment' | 'exam' | 'file' | 'live'>>({});
   const [expandedLessons, setExpandedLessons] = useState<Record<number, boolean>>({});
-  const [mainTab, setMainTab] = useState<'lessons' | 'exams' | 'notes'>('lessons');
+  const [mainTab, setMainTab] = useState<'lessons' | 'exams' | 'files'>('lessons');
   const [lessonAnimations] = useState<Record<number, Animated.Value>>({});
   const [searchQuery, setSearchQuery] = useState('');
+
+  const isWaitingListError = useMemo(() => {
+    const msg = (error || '').trim();
+    if (!msg) return false;
+    // Backend message variants we want to map into "waiting list" UX
+    return (
+      msg.includes('لم يتم إضافتك') ||
+      msg.includes('لم يتم اضافتك') ||
+      (msg.includes('مجموعة') && msg.includes('المادة'))
+    );
+  }, [error]);
 
   const fetchSubjectDetails = useCallback(async (showSpinner = true) => {
     if (!subjectId) return;
@@ -160,12 +187,7 @@ export default function SubjectDetailsScreen() {
         setRefreshing(true);
       }
       setError(null);
-
-      const token = await AsyncStorage.getItem('token');
-      const response = await baseUrl.get<SubjectResponse>(
-        `/api/package-subjects/${subjectId}`,
-        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
-      );
+      const response = await baseUrl.get<SubjectResponse>(`/api/package-subjects/${subjectId}`);
 
       setSubjectData(response.data.item || null);
     } catch (err: any) {
@@ -178,156 +200,126 @@ export default function SubjectDetailsScreen() {
     }
   }, [subjectId]);
 
-  const fetchLessons = useCallback(async () => {
+  const fetchSubjectContent = useCallback(async () => {
     if (!subjectId) return;
     
     try {
       setLessonsLoading(true);
-      const token = await AsyncStorage.getItem('token');
-      const response = await baseUrl.get<LessonsResponse>(
-        `/api/subjects/${subjectId}/lessons`,
-        token ? { headers: { Authorization: `Bearer ${token}` } } : {}
-      );
-      
-      if (response.data.success && response.data.lessons) {
-        const lessons = response.data.lessons;
-        setLessons(lessons);
-        
-        // Set default active tab for each lesson
-        const defaultTabs: Record<number, 'video' | 'assignment' | 'live'> = {};
-        lessons.forEach(lesson => {
-          if (lessonHasVideo(lesson)) {
-            defaultTabs[lesson.id] = 'video';
-          } else if (lessonHasAssignment(lesson)) {
-            defaultTabs[lesson.id] = 'assignment';
-          } else if (lessonHasLive(lesson)) {
-            defaultTabs[lesson.id] = 'live';
-          }
-        });
-        setActiveTabs(defaultTabs);
-      } else {
+      setExamsLoading(true);
+      setFilesLoading(true);
+
+      const response = await baseUrl.get<SubjectContentResponse>(`/api/subjects/${subjectId}/content`);
+
+      if (!response.data?.success) {
+        const message =
+          response.data?.message ||
+          'غير مسموح الوصول إلى محتوى هذه المادة حالياً';
+        setError(message);
         setLessons([]);
+        setGroup(null);
+        setExams([]);
+        setFiles([]);
+        return;
       }
+
+      const nextLessons = response.data.lessons || [];
+      setGroup(response.data.group || null);
+      setLessons(nextLessons);
+
+      // Group-level files/exams (general content for the student's group)
+      const groupFilesRaw = response.data.group_files || response.data.files || [];
+      const groupExamsRaw = response.data.group_exams || response.data.exams || [];
+
+      // Flatten lesson-linked exams/files for main tabs
+      const flatExams: Array<LessonExam & { lesson_id?: number; lesson_title?: string }> = [];
+      const flatFiles: Array<LessonFile & { lesson_id?: number; lesson_title?: string }> = [];
+      nextLessons.forEach((lesson) => {
+        (lesson.exams || []).forEach((exam) =>
+          flatExams.push({ ...exam, lesson_id: lesson.id, lesson_title: lesson.title })
+        );
+        (lesson.files || []).forEach((file) =>
+          flatFiles.push({ ...file, lesson_id: lesson.id, lesson_title: lesson.title })
+        );
+      });
+
+      const groupName = response.data.group?.name;
+      const groupFiles: Array<LessonFile & { lesson_id?: number; lesson_title?: string }> = groupFilesRaw.map(
+        (file) => ({
+          ...file,
+          lesson_id: undefined,
+          lesson_title: groupName ? `ملفات المجموعة: ${groupName}` : 'ملفات المجموعة',
+        })
+      );
+      const groupExams: Array<LessonExam & { lesson_id?: number; lesson_title?: string }> = groupExamsRaw.map(
+        (exam) => ({
+          ...exam,
+          lesson_id: undefined,
+          lesson_title: groupName ? `امتحانات المجموعة: ${groupName}` : 'امتحانات المجموعة',
+        })
+      );
+
+      // Merge + de-dupe by id (group content may overlap with lesson content depending on backend)
+      const mergedExams = [...groupExams, ...flatExams].filter(
+        (item, idx, arr) => arr.findIndex((x) => x.id === item.id) === idx
+      );
+      const mergedFiles = [...groupFiles, ...flatFiles].filter(
+        (item, idx, arr) => arr.findIndex((x) => x.id === item.id) === idx
+      );
+
+      setExams(mergedExams);
+      setFiles(mergedFiles);
+
+      // Set default active tab for each lesson (priority order)
+      const defaultTabs: Record<number, 'video' | 'assignment' | 'exam' | 'file' | 'live'> = {};
+      nextLessons.forEach((lesson) => {
+        if (lessonHasVideo(lesson)) defaultTabs[lesson.id] = 'video';
+        else if (lessonHasAssignment(lesson)) defaultTabs[lesson.id] = 'assignment';
+        else if (lessonHasExam(lesson)) defaultTabs[lesson.id] = 'exam';
+        else if (lessonHasFile(lesson)) defaultTabs[lesson.id] = 'file';
+        else if (lessonHasLive(lesson)) defaultTabs[lesson.id] = 'live';
+      });
+      setActiveTabs(defaultTabs);
     } catch (err: any) {
-      console.error('Error fetching lessons:', err);
-      const errorMessage = err.response?.data?.message || 'حدث خطأ أثناء تحميل الدروس';
-      console.error('Error message:', errorMessage);
+      console.error('Error fetching subject content:', err);
+      const errorMessage =
+        err.response?.data?.message ||
+        'حدث خطأ أثناء تحميل محتوى المادة';
+      setError(errorMessage);
       setLessons([]);
+      setGroup(null);
+      setExams([]);
+      setFiles([]);
     } finally {
       setLessonsLoading(false);
-    }
-  }, [subjectId]);
-
-  const fetchExams = useCallback(async () => {
-    if (!subjectId) return;
-    
-    try {
-      setExamsLoading(true);
-      const token = await AsyncStorage.getItem('token');
-      // TODO: Replace with actual API endpoint
-      // const response = await baseUrl.get<ExamsResponse>(
-      //   `/api/packages/subjects/${subjectId}/exams`,
-      //   token ? { headers: { Authorization: `Bearer ${token}` } } : {}
-      // );
-      // setExams(response.data.exams || []);
-      
-      // Temporary mock data
-      setTimeout(() => {
-        setExams([
-          {
-            id: 1,
-            title: 'امتحان الفصل الأول',
-            description: 'امتحان شامل على الفصل الأول',
-            total_grade: 50,
-            duration: 60,
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: 2,
-            title: 'امتحان منتصف الفصل الدراسي',
-            description: 'امتحان شامل على النصف الأول من المنهج',
-            total_grade: 100,
-            duration: 120,
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: 3,
-            title: 'امتحان نهائي',
-            description: 'امتحان شامل على كامل المنهج',
-            total_grade: 150,
-            duration: 180,
-            created_at: new Date().toISOString(),
-          },
-        ]);
-        setExamsLoading(false);
-      }, 500);
-    } catch (err: any) {
-      console.error('Error fetching exams:', err);
-      setExams([]);
       setExamsLoading(false);
-    }
-  }, [subjectId]);
-
-  const fetchNotes = useCallback(async () => {
-    if (!subjectId) return;
-    
-    try {
-      setNotesLoading(true);
-      const token = await AsyncStorage.getItem('token');
-      // TODO: Replace with actual API endpoint
-      // const response = await baseUrl.get<NotesResponse>(
-      //   `/api/packages/subjects/${subjectId}/notes`,
-      //   token ? { headers: { Authorization: `Bearer ${token}` } } : {}
-      // );
-      // setNotes(response.data.notes || []);
-      
-      // Temporary mock data
-      setTimeout(() => {
-        setNotes([
-          {
-            id: 1,
-            title: 'ملخص الفصل الأول',
-            description: 'ملخص شامل لجميع مفاهيم الفصل الأول',
-            file_url: 'https://example.com/notes/chapter1.pdf',
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: 2,
-            title: 'مذكرة المراجعة النهائية',
-            description: 'مذكرة شاملة للمراجعة قبل الامتحان',
-            file_url: 'https://example.com/notes/final-review.pdf',
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: 3,
-            title: 'قوانين ومعادلات مهمة',
-            description: 'جميع القوانين والمعادلات التي تحتاجها',
-            file_url: 'https://example.com/notes/formulas.pdf',
-            created_at: new Date().toISOString(),
-          },
-        ]);
-        setNotesLoading(false);
-      }, 500);
-    } catch (err: any) {
-      console.error('Error fetching notes:', err);
-      setNotes([]);
-      setNotesLoading(false);
+      setFilesLoading(false);
     }
   }, [subjectId]);
 
   useEffect(() => {
     fetchSubjectDetails();
-    fetchLessons();
-    fetchExams();
-    fetchNotes();
-  }, [fetchSubjectDetails, fetchLessons, fetchExams, fetchNotes]);
+    fetchSubjectContent();
+  }, [fetchSubjectDetails, fetchSubjectContent]);
 
   const onRefresh = useCallback(() => {
     fetchSubjectDetails(false);
-    fetchLessons();
-    fetchExams();
-    fetchNotes();
-  }, [fetchSubjectDetails, fetchLessons, fetchExams, fetchNotes]);
+    fetchSubjectContent();
+  }, [fetchSubjectDetails, fetchSubjectContent]);
+
+  const handleOpenFile = useCallback(async (url?: string) => {
+    const safeUrl = url?.trim();
+    if (!safeUrl) {
+      Alert.alert('الرابط غير متاح', 'لا يوجد رابط صالح لهذا الملف.');
+      return;
+    }
+    try {
+      const isSupported = await Linking.canOpenURL(safeUrl);
+      if (!isSupported) throw new Error('unsupported');
+      await Linking.openURL(safeUrl);
+    } catch {
+      Alert.alert('لا يمكن فتح الرابط', 'يرجى التحقق من صحة الرابط أو المحاولة لاحقاً.');
+    }
+  }, []);
 
   const formatDate = (dateString: string): string => {
     try {
@@ -366,11 +358,49 @@ export default function SubjectDetailsScreen() {
   if (error) {
     return (
       <View style={styles.centerContainer}>
-        <MaterialIcons name="error-outline" size={64} color="#EF4444" />
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={() => fetchSubjectDetails()}>
-          <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
-        </TouchableOpacity>
+        {isWaitingListError ? (
+          <View style={styles.waitingCard}>
+            <View style={styles.waitingIconWrap}>
+              <MaterialIcons name="hourglass-top" size={40} color="#EA580C" />
+            </View>
+            <Text style={styles.waitingTitle}>أنت الآن على قائمة الانتظار</Text>
+            <Text style={styles.waitingText}>
+              لم يتم إضافتك إلى مجموعة داخل هذه المادة بعد.
+            </Text>
+            <Text style={styles.waitingText}>
+              سيتم إضافتك إلى مجموعة خلال ساعات قليلة.
+            </Text>
+            <Text style={styles.waitingHint}>
+              لو واجهتك أي مشكلة، تواصل مع الدعم الفني وسنساعدك فوراً.
+            </Text>
+
+            <View style={styles.waitingActionsRow}>
+              <TouchableOpacity
+                style={styles.waitingPrimaryButton}
+                onPress={() => router.push('/support' as never)}
+              >
+                <MaterialIcons name="support-agent" size={18} color="#FFFFFF" />
+                <Text style={styles.waitingPrimaryButtonText}>الدعم الفني</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.waitingSecondaryButton}
+                onPress={() => onRefresh()}
+              >
+                <MaterialIcons name="refresh" size={18} color="#EA580C" />
+                <Text style={styles.waitingSecondaryButtonText}>تحديث</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <>
+            <MaterialIcons name="error-outline" size={64} color="#EF4444" />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={() => fetchSubjectDetails()}>
+              <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     );
   }
@@ -457,26 +487,34 @@ export default function SubjectDetailsScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.mainTab, mainTab === 'notes' && styles.mainTabActiveNotes]}
-            onPress={() => setMainTab('notes')}
+            style={[styles.mainTab, mainTab === 'files' && styles.mainTabActiveNotes]}
+            onPress={() => setMainTab('files')}
           >
             <MaterialIcons 
-              name="description" 
+              name="attach-file" 
               size={20} 
-              color={mainTab === 'notes' ? '#FFFFFF' : '#10B981'} 
+              color={mainTab === 'files' ? '#FFFFFF' : '#10B981'} 
             />
-            <Text style={[styles.mainTabText, mainTab === 'notes' && styles.mainTabTextActive]}>
-              المذكرات
+            <Text style={[styles.mainTabText, mainTab === 'files' && styles.mainTabTextActive]}>
+              الملفات
             </Text>
-            {notes.length > 0 && (
-              <View style={[styles.mainTabBadge, mainTab === 'notes' && styles.mainTabBadgeActive]}>
-                <Text style={[styles.mainTabBadgeText, mainTab === 'notes' && styles.mainTabBadgeTextActive]}>
-                  {notes.length}
+            {files.length > 0 && (
+              <View style={[styles.mainTabBadge, mainTab === 'files' && styles.mainTabBadgeActive]}>
+                <Text style={[styles.mainTabBadgeText, mainTab === 'files' && styles.mainTabBadgeTextActive]}>
+                  {files.length}
                 </Text>
               </View>
             )}
           </TouchableOpacity>
         </View>
+
+        {/* Group Badge */}
+        {group?.name && (
+          <View style={styles.groupBadgeContainer}>
+            <MaterialIcons name="groups" size={18} color="#1E88E5" />
+            <Text style={styles.groupBadgeText}>مجموعة الطالب: {group.name}</Text>
+          </View>
+        )}
 
         {/* Content Based on Main Tab */}
         {mainTab === 'lessons' && (
@@ -526,7 +564,17 @@ export default function SubjectDetailsScreen() {
                 <View style={styles.itemsList}>
                   {filteredLessons.length > 0 ? (
                     filteredLessons.map((lesson) => {
-                  const activeTab = activeTabs[lesson.id] || (lessonHasVideo(lesson) ? 'video' : lessonHasAssignment(lesson) ? 'assignment' : 'live');
+                  const activeTab =
+                    activeTabs[lesson.id] ||
+                    (lessonHasVideo(lesson)
+                      ? 'video'
+                      : lessonHasAssignment(lesson)
+                        ? 'assignment'
+                        : lessonHasExam(lesson)
+                          ? 'exam'
+                          : lessonHasFile(lesson)
+                            ? 'file'
+                            : 'live');
                   const isExpanded = expandedLessons[lesson.id] || false;
                   
                   // Initialize animation if not exists
@@ -639,6 +687,52 @@ export default function SubjectDetailsScreen() {
                               )}
                             </TouchableOpacity>
                           )}
+
+                          {lessonHasExam(lesson) && (
+                            <TouchableOpacity
+                              style={[styles.tab, activeTab === 'exam' && styles.tabActiveExams]}
+                              onPress={() => setActiveTabs(prev => ({ ...prev, [lesson.id]: 'exam' }))}
+                            >
+                              <MaterialIcons
+                                name="quiz"
+                                size={18}
+                                color={activeTab === 'exam' ? '#FFFFFF' : '#8B5CF6'}
+                              />
+                              <Text style={[styles.tabText, activeTab === 'exam' && styles.tabTextActive]}>
+                                امتحانات
+                              </Text>
+                              {lesson.exams && lesson.exams.length > 0 && (
+                                <View style={[styles.tabBadge, activeTab === 'exam' && styles.tabBadgeActive]}>
+                                  <Text style={[styles.tabBadgeText, activeTab === 'exam' && styles.tabBadgeTextActive]}>
+                                    {lesson.exams.length}
+                                  </Text>
+                                </View>
+                              )}
+                            </TouchableOpacity>
+                          )}
+
+                          {lessonHasFile(lesson) && (
+                            <TouchableOpacity
+                              style={[styles.tab, activeTab === 'file' && styles.tabActiveFiles]}
+                              onPress={() => setActiveTabs(prev => ({ ...prev, [lesson.id]: 'file' }))}
+                            >
+                              <MaterialIcons
+                                name="attach-file"
+                                size={18}
+                                color={activeTab === 'file' ? '#FFFFFF' : '#10B981'}
+                              />
+                              <Text style={[styles.tabText, activeTab === 'file' && styles.tabTextActive]}>
+                                ملفات
+                              </Text>
+                              {lesson.files && lesson.files.length > 0 && (
+                                <View style={[styles.tabBadge, activeTab === 'file' && styles.tabBadgeActive]}>
+                                  <Text style={[styles.tabBadgeText, activeTab === 'file' && styles.tabBadgeTextActive]}>
+                                    {lesson.files.length}
+                                  </Text>
+                                </View>
+                              )}
+                            </TouchableOpacity>
+                          )}
                           
                           {lessonHasLive(lesson) && (
                             <TouchableOpacity
@@ -674,8 +768,7 @@ export default function SubjectDetailsScreen() {
                                 key={video.id}
                                 style={styles.contentItem}
                                 onPress={() => {
-                                  // Navigate to video player
-                                  // router.push(`/video/${video.id}` as never);
+                                  router.push(`/video/${video.id}` as never);
                                 }}
                               >
                                 <View style={styles.contentItemIcon}>
@@ -736,6 +829,74 @@ export default function SubjectDetailsScreen() {
                             ))
                           ) : (
                             <Text style={styles.emptyTabContent}>لا توجد واجبات متاحة</Text>
+                          )}
+                        </View>
+                      )}
+
+                      {activeTab === 'exam' && lessonHasExam(lesson) && (
+                        <View style={styles.tabContentList}>
+                          {lesson.exams && lesson.exams.length > 0 ? (
+                            lesson.exams.map((exam) => (
+                              <TouchableOpacity
+                                key={exam.id}
+                                style={styles.contentItem}
+                                onPress={() => {
+                                  router.push(`/exam/${exam.id}` as never);
+                                }}
+                              >
+                                <View style={[styles.contentItemIcon, styles.examIcon]}>
+                                  <MaterialIcons name="quiz" size={24} color="#8B5CF6" />
+                                </View>
+                                <View style={styles.contentItemInfo}>
+                                  <Text style={styles.contentItemTitle} numberOfLines={1}>
+                                    {exam.title}
+                                  </Text>
+                                  {(exam.duration_minutes || exam.duration) && (
+                                    <Text style={styles.contentItemMeta}>
+                                      {(exam.duration_minutes ?? exam.duration)} دقيقة
+                                    </Text>
+                                  )}
+                                </View>
+                                <MaterialIcons name="arrow-forward" size={20} color="#64748B" />
+                              </TouchableOpacity>
+                            ))
+                          ) : (
+                            <Text style={styles.emptyTabContent}>لا توجد امتحانات متاحة</Text>
+                          )}
+                        </View>
+                      )}
+
+                      {activeTab === 'file' && lessonHasFile(lesson) && (
+                        <View style={styles.tabContentList}>
+                          {lesson.files && lesson.files.length > 0 ? (
+                            lesson.files.map((file) => {
+                              const title = file.title || file.name || 'ملف';
+                              const url = file.file_url || file.url;
+                              return (
+                                <TouchableOpacity
+                                  key={file.id}
+                                  style={styles.contentItem}
+                                  onPress={() => handleOpenFile(url)}
+                                >
+                                  <View style={[styles.contentItemIcon, styles.fileIcon]}>
+                                    <MaterialIcons name="attach-file" size={24} color="#10B981" />
+                                  </View>
+                                  <View style={styles.contentItemInfo}>
+                                    <Text style={styles.contentItemTitle} numberOfLines={1}>
+                                      {title}
+                                    </Text>
+                                    {file.description ? (
+                                      <Text style={styles.contentItemMeta} numberOfLines={1}>
+                                        {file.description}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                  <MaterialIcons name="download" size={20} color="#10B981" />
+                                </TouchableOpacity>
+                              );
+                            })
+                          ) : (
+                            <Text style={styles.emptyTabContent}>لا توجد ملفات متاحة</Text>
                           )}
                         </View>
                       )}
@@ -828,6 +989,11 @@ export default function SubjectDetailsScreen() {
                         <Text style={styles.examTitle} numberOfLines={2}>
                           {exam.title}
                         </Text>
+                        {exam.lesson_title && (
+                          <Text style={styles.examDescription} numberOfLines={1}>
+                            {exam.lesson_title}
+                          </Text>
+                        )}
                         {exam.description && (
                           <Text style={styles.examDescription} numberOfLines={1}>
                             {exam.description}
@@ -840,10 +1006,10 @@ export default function SubjectDetailsScreen() {
                               <Text style={styles.examMetaText}>{exam.total_grade} درجة</Text>
                             </View>
                           )}
-                          {exam.duration && (
+                          {(exam.duration_minutes ?? exam.duration) && (
                             <View style={styles.examMetaItem}>
                               <MaterialIcons name="schedule" size={14} color="#8B5CF6" />
-                              <Text style={styles.examMetaText}>{exam.duration} دقيقة</Text>
+                              <Text style={styles.examMetaText}>{exam.duration_minutes ?? exam.duration} دقيقة</Text>
                             </View>
                           )}
                         </View>
@@ -862,52 +1028,57 @@ export default function SubjectDetailsScreen() {
           </View>
         )}
 
-        {mainTab === 'notes' && (
+        {mainTab === 'files' && (
           <View style={styles.section}>
-            {notesLoading ? (
+            {filesLoading ? (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color="#10B981" />
-                <Text style={styles.loadingText}>جاري تحميل المذكرات...</Text>
+                <Text style={styles.loadingText}>جاري تحميل الملفات...</Text>
               </View>
-            ) : notes.length > 0 ? (
+            ) : files.length > 0 ? (
               <View style={styles.itemsList}>
-                {notes.map((note) => (
+                {files.map((file) => {
+                  const title = file.title || file.name || 'ملف';
+                  const url = file.file_url || file.url;
+                  return (
                   <TouchableOpacity
-                    key={note.id}
+                    key={file.id}
                     style={styles.noteCard}
                     activeOpacity={0.8}
                     onPress={() => {
-                      // Open note file or navigate to note details
-                      if (note.file_url) {
-                        // Handle file opening
-                      }
+                      handleOpenFile(url);
                     }}
                   >
                     <View style={styles.noteContent}>
                       <View style={styles.noteIconContainer}>
-                        <MaterialIcons name="description" size={28} color="#10B981" />
+                        <MaterialIcons name="attach-file" size={28} color="#10B981" />
                       </View>
                       <View style={styles.noteInfo}>
                         <Text style={styles.noteTitle} numberOfLines={2}>
-                          {note.title}
+                          {title}
                         </Text>
-                        {note.description && (
+                        {file.lesson_title && (
                           <Text style={styles.noteDescription} numberOfLines={1}>
-                            {note.description}
+                            {file.lesson_title}
+                          </Text>
+                        )}
+                        {file.description && (
+                          <Text style={styles.noteDescription} numberOfLines={1}>
+                            {file.description}
                           </Text>
                         )}
                       </View>
-                      {note.file_url && (
+                      {url && (
                         <MaterialIcons name="download" size={24} color="#10B981" />
                       )}
                     </View>
                   </TouchableOpacity>
-                ))}
+                )})}
               </View>
             ) : (
               <View style={styles.emptyContainer}>
-                <MaterialIcons name="description" size={48} color="#9CA3AF" />
-                <Text style={styles.emptyText}>لا توجد مذكرات متاحة</Text>
+                <MaterialIcons name="attach-file" size={48} color="#9CA3AF" />
+                <Text style={styles.emptyText}>لا توجد ملفات متاحة</Text>
               </View>
             )}
           </View>
@@ -942,6 +1113,96 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     textAlign: 'center',
     fontFamily: Fonts?.arabic || undefined,
+  },
+  waitingCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    shadowColor: '#EA580C',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  waitingIconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 2,
+    borderColor: '#FED7AA',
+    alignSelf: 'center',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  waitingTitle: {
+    fontSize: 20,
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 10,
+    fontFamily: Fonts?.arabicBold || Fonts?.arabicSemiBold || undefined,
+  },
+  waitingText: {
+    fontSize: 15,
+    color: '#334155',
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 6,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  waitingHint: {
+    fontSize: 14,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: 6,
+    marginBottom: 14,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  waitingActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    justifyContent: 'center',
+  },
+  waitingPrimaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: '#EA580C',
+    borderWidth: 1,
+    borderColor: '#EA580C',
+    flex: 1,
+  },
+  waitingPrimaryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  waitingSecondaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    flex: 1,
+  },
+  waitingSecondaryButtonText: {
+    color: '#EA580C',
+    fontSize: 14,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   retryButton: {
     marginTop: 20,
@@ -1227,6 +1488,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#F59E0B',
     borderColor: '#F59E0B',
   },
+  tabActiveExams: {
+    backgroundColor: '#8B5CF6',
+    borderColor: '#8B5CF6',
+  },
+  tabActiveFiles: {
+    backgroundColor: '#10B981',
+    borderColor: '#10B981',
+  },
   tabActiveLive: {
     backgroundColor: '#EF4444',
     borderColor: '#EF4444',
@@ -1287,6 +1556,12 @@ const styles = StyleSheet.create({
   },
   assignmentIcon: {
     backgroundColor: '#FEF3C7',
+  },
+  examIcon: {
+    backgroundColor: '#F3E8FF',
+  },
+  fileIcon: {
+    backgroundColor: '#D1FAE5',
   },
   liveIcon: {
     backgroundColor: '#FEE2E2',
@@ -1514,5 +1789,25 @@ const styles = StyleSheet.create({
     color: '#64748B',
     textAlign: 'right',
     fontFamily: Fonts?.arabic || undefined,
+  },
+  groupBadgeContainer: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  groupBadgeText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#1E293B',
+    textAlign: 'right',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
   },
 });

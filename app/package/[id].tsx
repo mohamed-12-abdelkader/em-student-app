@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -100,7 +100,7 @@ export default function PackageDetailsScreen() {
       }
       setError(null);
 
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const response = await baseUrl.get<PackageResponse>(
         `/api/packages/${packageId}`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
@@ -172,7 +172,7 @@ export default function PackageDetailsScreen() {
 
     setActivating(true);
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const response = await baseUrl.post<{
         message: string;
         package: { id: number; name: string };
@@ -237,7 +237,7 @@ export default function PackageDetailsScreen() {
       setIsScanning(false);
 
       setActivating(true);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const response = await baseUrl.post<{
         success: boolean;
         message: string;

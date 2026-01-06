@@ -4,8 +4,8 @@
  */
 
 import Constants from 'expo-constants';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import storage from '@/utils/storage';
 
 const DEVICE_ID_KEY = '@device_unique_id';
 
@@ -35,15 +35,15 @@ export const getDeviceIP = async (): Promise<string | null> => {
       return Constants.installationId;
     }
 
-    // If installationId is not available, check AsyncStorage for stored device ID
-    const storedDeviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
+    // If installationId is not available, check storage for stored device ID
+    const storedDeviceId = await storage.getItem(DEVICE_ID_KEY);
     if (storedDeviceId) {
       return storedDeviceId;
     }
 
     // If no stored ID exists, generate a new UUID and store it
     const newDeviceId = generateUUID();
-    await AsyncStorage.setItem(DEVICE_ID_KEY, newDeviceId);
+    await storage.setItem(DEVICE_ID_KEY, newDeviceId);
     return newDeviceId;
   } catch (error) {
     console.error('Error getting device identifier:', error);

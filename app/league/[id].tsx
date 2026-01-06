@@ -1,7 +1,7 @@
 import { Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
@@ -82,7 +82,7 @@ export default function LeagueDetailsScreen() {
 
   const checkUserRole = async () => {
     try {
-      const userStr = await AsyncStorage.getItem('user');
+      const userStr = await storage.getItem('user');
       if (userStr) {
         const user = JSON.parse(userStr);
         setIsAdmin(user?.role === 'admin' || user?.role === 'teacher');
@@ -98,7 +98,7 @@ export default function LeagueDetailsScreen() {
     try {
       setLoading(true);
       setError(null);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       const response = await baseUrl.get<LeagueDetails>(`/api/leagues/${id}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -160,7 +160,7 @@ export default function LeagueDetailsScreen() {
     try {
       setMatchesLoading(true);
       setMatchesError(null);
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       
       const response = await baseUrl.get<Match[]>(`/api/leagues/${id}/matches`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}

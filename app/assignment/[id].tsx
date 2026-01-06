@@ -15,7 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import storage from '@/utils/storage';
 
 import { Fonts } from '@/constants/theme';
 import baseUrl from '@/services/api';
@@ -228,7 +228,7 @@ export default function AssignmentScreen() {
   // ==================== Functions ====================
   const checkUserRole = async () => {
     try {
-      const userStr = await AsyncStorage.getItem('user');
+      const userStr = await storage.getItem('user');
       if (userStr) {
         const user = JSON.parse(userStr);
         setIsTeacher(user.role === 'teacher' || user.is_teacher === true);
@@ -251,7 +251,7 @@ export default function AssignmentScreen() {
         setQuestions([]);
       }
 
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const res = await baseUrl.get<ExamResponse>(
         `/api/exams/${currentExamId}`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
@@ -316,7 +316,7 @@ export default function AssignmentScreen() {
   const fetchQuestionsForTeacher = async () => {
     if (!assignmentId) return;
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const res = await baseUrl.get<{ questions?: Question[] }>(
         `/api/questions/lecture-exam/${assignmentId}/details`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
@@ -346,7 +346,7 @@ export default function AssignmentScreen() {
   const fetchQuestionsForStudent = async () => {
     if (!assignmentId) return;
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const res = await baseUrl.get<{ questions?: Question[] }>(
         `/api/questions/lecture-exam/${assignmentId}/details`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
@@ -362,7 +362,7 @@ export default function AssignmentScreen() {
     if (!assignmentId) return;
     setStartingAttempt(true);
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const res = await baseUrl.post<Attempt>(
         `/api/exams/${assignmentId}/start`,
         {},
@@ -405,7 +405,7 @@ export default function AssignmentScreen() {
     if (!assignmentId) return;
     setSubmitLoading(true);
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await storage.getItem('token');
       const answersArr = Object.entries(studentAnswers).map(([questionId, choiceId]) => ({
         questionId: Number(questionId),
         choiceId: Number(choiceId),
