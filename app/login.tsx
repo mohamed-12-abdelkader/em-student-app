@@ -150,7 +150,7 @@ export default function LoginScreen() {
         (() => {
           try {
             if (typeof response.data?.user === 'string') return JSON.parse(response.data.user)?.role;
-          } catch {}
+          } catch { }
           return null;
         })();
 
@@ -167,9 +167,7 @@ export default function LoginScreen() {
         const destination =
           typeof redirectTarget === 'string' && redirectTarget.startsWith('/')
             ? redirectTarget
-            : nextRole === 'teacher'
-              ? '/teacher-home'
-              : '/(tabs)';
+            : '/(tabs)';
         router.replace(destination);
       }, 1000);
     } catch (error: any) {

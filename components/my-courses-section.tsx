@@ -7,17 +7,16 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Dimensions,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
+    ActivityIndicator,
+    Alert,
+    Dimensions,
+    Modal,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
 } from 'react-native';
 // @ts-ignore
 import { BarcodeScanningResult, CameraView, useCameraPermissions } from 'expo-camera';
@@ -61,8 +60,6 @@ export function MyCoursesSection() {
     message: string;
     reason?: string;
     courseName?: string;
-    itemType?: 'course' | 'package';
-    itemName?: string;
   } | null>(null);
   const [manualQrCode, setManualQrCode] = useState('');
   const [showManualInput, setShowManualInput] = useState(false);
@@ -70,7 +67,6 @@ export function MyCoursesSection() {
   const [hasScanned, setHasScanned] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
-  const [isPackageActivation, setIsPackageActivation] = useState(false);
   
   useEffect(() => {
     const subscription = Dimensions.addEventListener('change', ({ window }) => {
@@ -167,48 +163,29 @@ export function MyCoursesSection() {
     if (!isQrScannerOpen) {
       setIsScanning(false);
       setHasScanned(false);
-      setIsPackageActivation(false);
     }
   }, [isQrScannerOpen]);
 
   const activateCourseWithQR = async (qrData: string) => {
     try {
-      const apiEndpoint = isPackageActivation 
-        ? 'api/packages/scan-qr-activate' 
-        : 'api/course/scan-qr-activate';
-      
-      const response = await baseUrl.post(apiEndpoint, {
+      const response = await baseUrl.post('api/course/scan-qr-activate', {
         qr_data: qrData,
       });
 
       if (response.data.success) {
-        const itemType = isPackageActivation ? 'package' : 'course';
-        const defaultMessage = isPackageActivation 
-          ? 'تم تفعيل الباقة بنجاح!' 
-          : 'تم تفعيل الكورس بنجاح!';
-        const defaultName = isPackageActivation 
-          ? 'الباقة الجديدة' 
-          : 'الكورس الجديد';
-
         setActivationResult({
           success: true,
-          message: response.data.message || defaultMessage,
-          courseName: response.data.package_name || response.data.course_name || defaultName,
-          itemType,
-          itemName: response.data.package_name || response.data.course_name || defaultName,
+          message: response.data.message || 'تم تفعيل الكورس بنجاح!',
+          courseName: response.data.course_name || 'الكورس الجديد',
         });
         setShowSuccessModal(true);
         setIsQrScannerOpen(false);
         await fetchCourses();
       }
     } catch (err: any) {
-      console.error(`خطأ في تفعيل ${isPackageActivation ? 'الباقة' : 'الكورس'}:`, err);
+      console.error('خطأ في تفعيل الكورس:', err);
 
-      const defaultErrorMessage = isPackageActivation 
-        ? 'حدث خطأ في تفعيل الباقة' 
-        : 'حدث خطأ في تفعيل الكورس';
-      
-      let errorMessage = err.response?.data?.message || defaultErrorMessage;
+      let errorMessage = err.response?.data?.message || 'حدث خطأ في تفعيل الكورس';
       let errorReason = err.response?.data?.reason || 'يرجى المحاولة مرة أخرى';
 
       if (
@@ -349,11 +326,6 @@ export function MyCoursesSection() {
       </View>
     );
   }
-
-  const successModalTitle =
-    activationResult?.itemType === 'package'
-      ? 'تم تفعيل الباقة بنجاح! 🎉'
-      : 'تم تفعيل الكورس بنجاح! 🎉';
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -527,142 +499,72 @@ export function MyCoursesSection() {
         <View style={styles.qrModalOverlay}>
           <View style={styles.qrModalContent}>
             <View style={styles.qrModalHeader}>
-              <View style={styles.qrModalTitleContainer}>
-                <Text style={styles.qrModalTitle}>
-                  📱 امسح QR Code لتفعيل {isPackageActivation ? 'باقة جديدة' : 'كورس جديد'}
-                </Text>
-                <View style={styles.qrModalSwitchContainer}>
-                  <Text style={[styles.qrModalSwitchLabel, { color: colors.secondary }]}>
-                    تفعيل باقة
-                  </Text>
-                  <Switch
-                    value={isPackageActivation}
-                    onValueChange={setIsPackageActivation}
-                    trackColor={{ false: colors.surfaceVariant, true: colors.primary }}
-                    thumbColor={isPackageActivation ? '#FFFFFF' : '#F4F3F4'}
-                    ios_backgroundColor={colors.surfaceVariant}
-                  />
-                </View>
-              </View>
+              <Text style={styles.qrModalTitle}>📱 امسح QR Code لتفعيل كورس جديد</Text>
               <TouchableOpacity
                 style={styles.qrModalCloseButton}
                 onPress={closeQrScanner}
               >
-                <MaterialIcons name="close" size={24} color={colors.text} />
+                <MaterialIcons name="close" size={24} color="#333" />
               </TouchableOpacity>
             </View>
-
-            <View
-              style={[
-                styles.qrModalBody,
-                { backgroundColor: colors.cardBackground },
-              ]}
-            >
-              <View
-                style={[
-                  styles.qrModalInfoBox,
-                  { borderColor: colors.surfaceVariant, backgroundColor: colors.surface },
-                ]}
-              >
-                <MaterialIcons name="info" size={20} color={colors.primary} />
-                <Text style={[styles.qrModalInfoText, { color: colors.text }]}>
-                  ضع الكاميرا مستقرة داخل الإطار وانتظر حتى يتم قراءة الكود تلقائياً.
-                </Text>
-              </View>
-
-              {permission && permission.granted ? (
-                <View
-                  style={[
-                    styles.qrScannerContainer,
-                    {
-                      borderColor: colors.surfaceVariant,
-                      backgroundColor: colors.surface,
-                    },
-                  ]}
-                >
-                  <CameraView
-                    style={styles.camera}
-                    facing="back"
-                    onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
-                    barcodeScannerSettings={{
-                      barcodeTypes: ['qr'],
-                    }}
-                  >
-                    <View style={styles.qrScannerOverlay}>
-                      <View style={styles.qrScannerFrame} />
-                      {isScanning && !hasScanned && (
-                        <Text style={styles.qrScannerHint}>
-                          وجه الكاميرا نحو QR Code
-                        </Text>
-                      )}
-                      {hasScanned && (
-                        <View style={styles.qrScannerSuccess}>
-                          <MaterialIcons name="check-circle" size={48} color="#4CAF50" />
-                          <Text style={styles.qrScannerSuccessText}>تم قراءة الكود!</Text>
-                        </View>
-                      )}
-                    </View>
-                  </CameraView>
-                </View>
-              ) : permission === null ? (
-                <View
-                  style={[
-                    styles.qrScannerContainer,
-                    {
-                      borderColor: colors.surfaceVariant,
-                      backgroundColor: colors.surface,
-                    },
-                  ]}
-                >
-                  <ActivityIndicator size="large" color={colors.primary} />
-                  <Text style={[styles.qrScannerPlaceholder, { color: colors.secondary }]}>
-                    جاري التحقق من الأذونات...
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.qrScannerContainer,
-                    {
-                      borderColor: colors.surfaceVariant,
-                      backgroundColor: colors.surface,
-                    },
-                  ]}
-                >
-                  <MaterialIcons name="camera-alt" size={64} color="#999" />
-                  <Text style={[styles.qrScannerPlaceholder, { color: colors.secondary }]}>
-                    يرجى السماح بالوصول إلى الكاميرا
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.qrPermissionButton}
-                    onPress={requestPermission}
-                  >
-                    <Text style={styles.qrPermissionButtonText}>السماح بالكاميرا</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              <View style={styles.qrScannerFooter}>
-                <Text style={[styles.qrScannerTip, { color: colors.secondary }]}>
-                  لا تستطيع المسح؟ استخدم الإدخال اليدوي بدلاً من ذلك.
-                </Text>
-                <TouchableOpacity
-                  style={[
-                    styles.manualInputButton,
-                    {
-                      borderColor: colors.primary,
-                      backgroundColor: colors.primary,
-                    },
-                  ]}
-                  onPress={() => {
-                    closeQrScanner();
-                    setShowManualInput(true);
+            
+            {permission && permission.granted ? (
+              <View style={styles.qrScannerContainer}>
+                <CameraView
+                  style={styles.camera}
+                  facing="back"
+                  onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
+                  barcodeScannerSettings={{
+                    barcodeTypes: ['qr'],
                   }}
                 >
-                  <Text style={styles.manualInputButtonText}>إدخال الكود يدوياً</Text>
+                  <View style={styles.qrScannerOverlay}>
+                    <View style={styles.qrScannerFrame} />
+                    {isScanning && !hasScanned && (
+                      <Text style={styles.qrScannerHint}>
+                        وجه الكاميرا نحو QR Code
+                      </Text>
+                    )}
+                    {hasScanned && (
+                      <View style={styles.qrScannerSuccess}>
+                        <MaterialIcons name="check-circle" size={48} color="#4CAF50" />
+                        <Text style={styles.qrScannerSuccessText}>تم قراءة الكود!</Text>
+                      </View>
+                    )}
+                  </View>
+                </CameraView>
+              </View>
+            ) : permission === null ? (
+              <View style={styles.qrScannerContainer}>
+                <ActivityIndicator size="large" color="#1E88E5" />
+                <Text style={styles.qrScannerPlaceholder}>
+                  جاري التحقق من الأذونات...
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.qrScannerContainer}>
+                <MaterialIcons name="camera-alt" size={64} color="#999" />
+                <Text style={styles.qrScannerPlaceholder}>
+                  يرجى السماح بالوصول إلى الكاميرا
+                </Text>
+                <TouchableOpacity
+                  style={styles.qrPermissionButton}
+                  onPress={requestPermission}
+                >
+                  <Text style={styles.qrPermissionButtonText}>السماح بالكاميرا</Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            )}
+            
+            <TouchableOpacity
+              style={styles.qrManualInputButton}
+              onPress={() => {
+                closeQrScanner();
+                setShowManualInput(true);
+              }}
+            >
+              <Text style={styles.qrManualInputText}>إدخال الكود يدوياً</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -675,56 +577,28 @@ export function MyCoursesSection() {
         onRequestClose={() => {
           setShowManualInput(false);
           setManualQrCode('');
-          setIsPackageActivation(false);
         }}
       >
         <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.modalContent,
-              { backgroundColor: colors.cardBackground },
-            ]}
-          >
+          <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>إدخال كود التفعيل</Text>
-            <Text style={styles.modalMessage}>
-              أدخل كود QR Code يدوياً لتفعيل {isPackageActivation ? 'باقة' : 'كورس'}
-            </Text>
-            <View
-              style={[
-                styles.manualModalBody,
-                { borderColor: colors.surfaceVariant },
-              ]}
-            >
-              <View style={styles.qrModalSwitchContainer}>
-                <Text style={[styles.qrModalSwitchLabel, { color: colors.secondary }]}>
-                  تفعيل باقة
-                </Text>
-                <Switch
-                  value={isPackageActivation}
-                  onValueChange={setIsPackageActivation}
-                  trackColor={{ false: colors.surfaceVariant, true: colors.primary }}
-                  thumbColor={isPackageActivation ? '#FFFFFF' : '#F4F3F4'}
-                  ios_backgroundColor={colors.surfaceVariant}
-                />
-              </View>
-              <TextInput
-                style={styles.qrInput}
-                placeholder="أدخل كود التفعيل"
-                placeholderTextColor="#999"
-                value={manualQrCode}
-                onChangeText={setManualQrCode}
-                autoCapitalize="none"
-                autoCorrect={false}
-                textAlign="right"
-              />
-            </View>
+            <Text style={styles.modalMessage}>أدخل كود QR Code يدوياً</Text>
+            <TextInput
+              style={styles.qrInput}
+              placeholder="أدخل كود التفعيل"
+              placeholderTextColor="#999"
+              value={manualQrCode}
+              onChangeText={setManualQrCode}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textAlign="right"
+            />
             <View style={styles.modalButtonsRow}>
               <TouchableOpacity
                 style={[styles.modalButton, styles.cancelButton]}
                 onPress={() => {
                   setShowManualInput(false);
                   setManualQrCode('');
-                  setIsPackageActivation(false);
                 }}
               >
                 <Text style={[styles.modalButtonText, styles.cancelButtonText]}>إلغاء</Text>
@@ -758,10 +632,10 @@ export function MyCoursesSection() {
             <View style={styles.successIconContainer}>
               <MaterialIcons name="check-circle" size={60} color="#4CAF50" />
             </View>
-        <Text style={styles.modalTitle}>{successModalTitle}</Text>
-        {activationResult?.itemName && (
-          <Text style={styles.modalCourseName}>{activationResult.itemName}</Text>
-        )}
+            <Text style={styles.modalTitle}>تم تفعيل الكورس بنجاح! 🎉</Text>
+            {activationResult?.courseName && (
+              <Text style={styles.modalCourseName}>{activationResult.courseName}</Text>
+            )}
             <Text style={styles.modalMessage}>{activationResult?.message}</Text>
             <TouchableOpacity
               style={styles.modalButton}
@@ -785,7 +659,7 @@ export function MyCoursesSection() {
             <View style={styles.errorIconContainer}>
               <MaterialIcons name="error-outline" size={60} color="#F44336" />
             </View>
-            <Text style={styles.modalTitle}>لم يتم التفعيل</Text>
+            <Text style={styles.modalTitle}>لم يتم تفعيل الكورس</Text>
             <Text style={styles.modalMessage}>{activationResult?.message}</Text>
             {activationResult?.reason && (
               <View style={styles.errorReasonContainer}>
@@ -1160,93 +1034,28 @@ const styles = StyleSheet.create({
   qrModalHeader: {
     flexDirection: 'row-reverse',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     padding: 20,
     borderBottomWidth: 1,
     borderBottomColor: '#E0E0E0',
-  },
-  qrModalTitleContainer: {
-    flex: 1,
-    alignItems: 'flex-end',
-    gap: 12,
   },
   qrModalTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#1E88E5',
+    flex: 1,
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
-  },
-  qrModalSwitchContainer: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-  },
-  qrModalSwitchLabel: {
-    fontSize: 14,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  qrModalBody: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 12,
-    gap: 16,
-  },
-  qrModalInfoBox: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  qrModalInfoText: {
-    flex: 1,
-    fontSize: 14,
-    textAlign: 'right',
-    lineHeight: 20,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  qrScannerFooter: {
-    alignItems: 'flex-end',
-    gap: 12,
-  },
-  qrScannerTip: {
-    fontSize: 13,
-    textAlign: 'right',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  manualInputButton: {
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 28,
-    alignItems: 'center',
-    borderWidth: 1,
-  },
-  manualInputButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  manualModalBody: {
-    width: '100%',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    marginBottom: 12,
-    gap: 12,
   },
   qrModalCloseButton: {
     padding: 8,
   },
   qrScannerContainer: {
-    height: 340,
+    height: 400,
     width: '100%',
+    backgroundColor: '#000',
     position: 'relative',
     overflow: 'hidden',
-    borderRadius: 20,
-    borderWidth: 1,
   },
   camera: {
     flex: 1,
@@ -1313,6 +1122,19 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '600',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  qrManualInputButton: {
+    margin: 20,
+    padding: 14,
+    backgroundColor: '#1E88E5',
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  qrManualInputText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   modalOverlay: {

@@ -63,7 +63,7 @@ const QuickLinksSection = () => {
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
     {
-      to: '/results',
+      to: '/grades',
       icon: <MaterialCommunityIcons name="chart-line" size={22} color="#FFFFFF" />,
       label: 'نتائج الامتحانات',
       gradientColors: ['#1D4ED8', blue500],

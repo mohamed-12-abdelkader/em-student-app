@@ -21,21 +21,16 @@ import {
 } from 'react-native';
 
 interface NotificationItem {
-  id: number | string;
+  id: number;
   title: string;
   message: string;
   type: string;
-  notification_type?: string;
   created_at: string;
   is_read: boolean;
   course_id?: number;
   course_title?: string;
   group_name?: string;
   sender_name?: string;
-  sender_id?: number;
-  sender_avatar?: string;
-  chat_group_id?: number;
-  unread_count?: number;
   social_reaction_type?: string;
   metadata?: {
     last_message?: string;
@@ -67,43 +62,16 @@ export function Navbar() {
   const [hasFetchedNotifications, setHasFetchedNotifications] = useState(false);
   const [messagesModalVisible, setMessagesModalVisible] = useState(false);
   const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
-  const [messageNotifications, setMessageNotifications] = useState<NotificationItem[]>([]);
-  const [messageNotificationsLoading, setMessageNotificationsLoading] = useState(false);
-  const [messageNotificationsError, setMessageNotificationsError] = useState<string | null>(null);
-  const [messageUnreadCount, setMessageUnreadCount] = useState(0);
-  const [hasFetchedMessageNotifications, setHasFetchedMessageNotifications] = useState(false);
   const lastFetchTimeRef = useRef(0);
   const fetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
-  const messageLastFetchTimeRef = useRef(0);
-  const messageFetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isFetchingMessageRef = useRef(false);
   const [scrollProgress, setScrollProgressState] = useState(0);
 
-  const lastPathnameRef = useRef<string | null>(null);
-  const userRef = useRef(user);
-  const tokenRef = useRef(token);
-  const hasFetchedNotificationsRef = useRef(hasFetchedNotifications);
-  const routerRef = useRef(router);
-  
   useEffect(() => {
-    routerRef.current = router;
-  }, [router]);
-  
-  useEffect(() => {
-    userRef.current = user;
-    tokenRef.current = token;
-    hasFetchedNotificationsRef.current = hasFetchedNotifications;
-  }, [user, token, hasFetchedNotifications]);
-  
-  // Update user/token state on navigation changes (avoids 1s polling)
-  useEffect(() => {
-    // Only check if pathname actually changed
-    if (lastPathnameRef.current !== pathname) {
-      lastPathnameRef.current = pathname;
-      checkUserStatus();
-    }
-  }, [pathname]);
+    checkUserStatus();
+    const interval = setInterval(checkUserStatus, 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   const checkUserStatus = async () => {
     try {
@@ -136,9 +104,7 @@ export function Navbar() {
   };
 
   const performFetch = useCallback(async () => {
-    const currentUser = userRef.current;
-    const currentToken = tokenRef.current;
-    if (!currentUser || !currentToken) return;
+    if (!user || !token) return;
     try {
       isFetchingRef.current = true;
       setNotificationsLoading(true);
@@ -146,10 +112,8 @@ export function Navbar() {
 
       const response = await baseUrl.get('api/notifications/');
       const list: NotificationItem[] = response.data?.notifications ?? [];
-      // Filter out message notifications (they come from separate API)
-      const otherNotifications = list.filter((notif) => !isMessageNotification(notif.type));
-      setNotifications(otherNotifications);
-      const unread = otherNotifications.filter((notif) => !notif.is_read).length;
+      setNotifications(list);
+      const unread = list.filter((notif) => !notif.is_read).length;
       setUnreadCount(unread);
     } catch (error: any) {
       console.error('Error fetching notifications:', error);
@@ -164,20 +128,18 @@ export function Navbar() {
         try {
           await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
         } catch {}
-        routerRef.current.replace('/login');
+        router.replace('/login');
       }
     } finally {
       isFetchingRef.current = false;
       setNotificationsLoading(false);
       setHasFetchedNotifications(true);
     }
-  }, []); // Remove dependencies to prevent infinite loops
+  }, [router, token, user]);
 
   const fetchNotifications = useCallback(
     async (forceRefresh = false) => {
-      const currentUser = userRef.current;
-      const currentToken = tokenRef.current;
-      if (!currentUser || !currentToken) return;
+      if (!user || !token) return;
 
       const now = Date.now();
       const timeSinceLastFetch = now - lastFetchTimeRef.current;
@@ -206,101 +168,14 @@ export function Navbar() {
         fetchTimeoutRef.current = setTimeout(triggerFetch, 120);
       }
     },
-    [performFetch] // Remove token and user from dependencies
-  );
-
-  // Fetch message notifications from new API
-  const performMessageFetch = useCallback(async () => {
-    const currentUser = userRef.current;
-    const currentToken = tokenRef.current;
-    if (!currentUser || !currentToken) return;
-    try {
-      isFetchingMessageRef.current = true;
-      setMessageNotificationsLoading(true);
-      setMessageNotificationsError(null);
-
-      const response = await baseUrl.get('api/notifications/messages', {
-        params: { limit: 20, offset: 0 },
-      });
-      const list: NotificationItem[] = response.data?.notifications ?? [];
-      setMessageNotifications(list);
-      // Calculate unread count from unread_count field or is_read
-      const unread = list.reduce((sum, notif) => {
-        if (notif.unread_count) {
-          return sum + notif.unread_count;
-        }
-        return notif.is_read ? sum : sum + 1;
-      }, 0);
-      setMessageUnreadCount(unread);
-    } catch (error: any) {
-      console.error('Error fetching message notifications:', error);
-      setMessageNotifications([]);
-      setMessageUnreadCount(0);
-      setMessageNotificationsError('حدث خطأ في تحميل رسائل الإشعارات');
-
-      if (
-        error?.sessionExpired ||
-        error?.response?.data?.message === 'Session expired or replaced'
-      ) {
-        try {
-          await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
-        } catch {}
-        routerRef.current.replace('/login');
-      }
-    } finally {
-      isFetchingMessageRef.current = false;
-      setMessageNotificationsLoading(false);
-      setHasFetchedMessageNotifications(true);
-    }
-  }, []); // Remove dependencies to prevent loops
-
-  const fetchMessageNotifications = useCallback(
-    async (forceRefresh = false) => {
-      const currentUser = userRef.current;
-      const currentToken = tokenRef.current;
-      if (!currentUser || !currentToken) return;
-
-      const now = Date.now();
-      const timeSinceLastFetch = now - messageLastFetchTimeRef.current;
-
-      if (!forceRefresh && timeSinceLastFetch < 2000) {
-        return;
-      }
-
-      if (messageFetchTimeoutRef.current) {
-        clearTimeout(messageFetchTimeoutRef.current);
-        messageFetchTimeoutRef.current = null;
-      }
-
-      if (isFetchingMessageRef.current && !forceRefresh) {
-        return;
-      }
-
-      const triggerFetch = async () => {
-        messageLastFetchTimeRef.current = Date.now();
-        await performMessageFetch();
-      };
-
-      if (forceRefresh) {
-        await triggerFetch();
-      } else {
-        messageFetchTimeoutRef.current = setTimeout(triggerFetch, 120);
-      }
-    },
-    [performMessageFetch] // Remove token and user from dependencies
+    [performFetch, token, user]
   );
 
   useEffect(() => {
     if (user && token && !hasFetchedNotifications) {
-      // Use a small delay to prevent multiple calls
-      const timeoutId = setTimeout(() => {
-        if (userRef.current && tokenRef.current && !hasFetchedNotificationsRef.current) {
-          fetchNotifications();
-        }
-      }, 100);
-      return () => clearTimeout(timeoutId);
+      fetchNotifications();
     }
-  }, [user, token, hasFetchedNotifications]); // Remove fetchNotifications from dependencies
+  }, [user, token, hasFetchedNotifications, fetchNotifications]);
 
   useEffect(() => {
     return () => {
@@ -404,14 +279,13 @@ export function Navbar() {
       case 'teacher_message':
       case 'student_message':
       case 'group_message':
-        // Navigate to messages page for message notifications
-        return '/messages';
+        return '/profile';
       default:
         return '/(tabs)/index';
     }
   };
 
-  const markAsRead = useCallback(async (notificationId: number | string) => {
+  const markAsRead = useCallback(async (notificationId: number) => {
     try {
       await baseUrl.put(`api/notifications/${notificationId}/read`);
       setNotifications((prev) =>
@@ -419,13 +293,7 @@ export function Navbar() {
           notif.id === notificationId ? { ...notif, is_read: true } : notif
         )
       );
-      setMessageNotifications((prev) =>
-        prev.map((notif) =>
-          notif.id === notificationId ? { ...notif, is_read: true, unread_count: 0 } : notif
-        )
-      );
       setUnreadCount((prev) => Math.max(0, prev - 1));
-      setMessageUnreadCount((prev) => Math.max(0, prev - 1));
     } catch (error) {
       console.error('Error marking notification as read:', error);
     }
@@ -480,37 +348,16 @@ export function Navbar() {
           </Text>
           {isMessageNotification(notification.type) && (
             <View style={styles.notificationMeta}>
-              {notification.sender_name && (
-                <View style={styles.senderInfo}>
-                  {notification.sender_avatar ? (
-                    <Image
-                      source={{ uri: notification.sender_avatar }}
-                      style={styles.senderAvatar}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <View style={[styles.senderAvatar, styles.senderAvatarPlaceholder]}>
-                      <Text style={styles.senderAvatarText}>
-                        {notification.sender_name?.[0]?.toUpperCase() || '?'}
-                      </Text>
-                    </View>
-                  )}
-                  <Text style={[styles.metaText, { color: colors.secondary }]}>
-                    من: {notification.sender_name}
-                  </Text>
-                </View>
-              )}
-              {notification.unread_count && notification.unread_count > 0 && (
+              {notification.group_name && (
                 <View style={[styles.badge, styles.badgeSuccess]}>
-                  <Text style={styles.badgeText}>
-                    {notification.unread_count} رسالة غير مقروءة
-                  </Text>
+                  <Text style={styles.badgeText}>المجموعة: {notification.group_name}</Text>
                 </View>
               )}
-              {notification.message && (
-                <Text style={[styles.metaQuote, { color: colors.secondary }]}>
-                  "{notification.message}"
-                </Text>
+              {notification.sender_name && (
+                <Text style={[styles.metaText, { color: colors.secondary }]}>من: {notification.sender_name}</Text>
+              )}
+              {notification.metadata?.last_message && (
+                <Text style={[styles.metaQuote, { color: colors.secondary }]}>"{notification.metadata.last_message}"</Text>
               )}
             </View>
           )}
@@ -569,13 +416,13 @@ export function Navbar() {
     );
   };
 
-  // Use separate message notifications from new API (already in state)
-  // messageNotifications and messageUnreadCount are already defined as state variables above
+  const messageNotifications = notifications.filter((notif) => isMessageNotification(notif.type));
   const otherNotifications = notifications.filter((notif) => !isMessageNotification(notif.type));
-  const otherUnreadCount = unreadCount;
+  const messageUnreadCount = messageNotifications.filter((notif) => !notif.is_read).length;
+  const otherUnreadCount = Math.max(unreadCount - messageUnreadCount, 0);
 
   // Hide navbar on support, messages, video, ai-learning and stream routes
-  const hideOnRoutes = ['/support', '/messages', '/video', '/ai-learning', '/stream', '/chat'];
+  const hideOnRoutes = ['/support', '/messages', '/video', '/ai-learning', '/stream'];
   if (hideOnRoutes.some((path) => pathname?.startsWith(path))) {
     return null;
   }
@@ -664,7 +511,7 @@ export function Navbar() {
               style={[styles.iconButton, { backgroundColor: colors.inputBackground }]}
               onPress={() => {
                 setMessagesModalVisible(true);
-                fetchMessageNotifications(true);
+                fetchNotifications(true);
               }}
               activeOpacity={0.8}
             >
@@ -722,7 +569,7 @@ export function Navbar() {
                 </TouchableOpacity>
               </View>
               <View style={[styles.popoverBody, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                {messageNotificationsLoading ? (
+                {notificationsLoading ? (
                   <View style={styles.loadingState}>
                     <ActivityIndicator size="small" color="#1E88E5" />
                     <Text style={styles.loadingStateText}>جاري تحميل الرسائل...</Text>
@@ -742,17 +589,17 @@ export function Navbar() {
                     <Text style={[styles.emptyText, { color: colors.secondary }]}>ستظهر رسائلك الجديدة هنا عند وصولها</Text>
                   </View>
                 )}
-                {messageNotificationsError && (
-                  <Text style={styles.errorNote}>{messageNotificationsError}</Text>
+                {notificationsError && (
+                  <Text style={styles.errorNote}>{notificationsError}</Text>
                 )}
               </View>
               <View style={styles.popoverFooter}>
                 <TouchableOpacity
                   style={[styles.refreshButton, { backgroundColor: '#43A047' }]}
-                  onPress={() => fetchMessageNotifications(true)}
-                  disabled={messageNotificationsLoading}
+                  onPress={() => fetchNotifications(true)}
+                  disabled={notificationsLoading}
                 >
-                  {messageNotificationsLoading ? (
+                  {notificationsLoading ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <MaterialIcons name="refresh" size={18} color="#FFFFFF" />
@@ -1156,28 +1003,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'left',
     fontFamily: Fonts?.arabic || undefined,
-  },
-  senderInfo: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
-  },
-  senderAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-  },
-  senderAvatarPlaceholder: {
-    backgroundColor: '#E0F2FE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  senderAvatarText: {
-    fontSize: 14,
-    color: '#0284C7',
-    fontWeight: '700',
-    fontFamily: Fonts?.arabicBold || undefined,
   },
 });
 

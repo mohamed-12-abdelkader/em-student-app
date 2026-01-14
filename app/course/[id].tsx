@@ -4,6 +4,7 @@ import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Print from 'expo-print';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
@@ -287,14 +288,14 @@ const CourseDetailsScreen = () => {
   const [pdfRangeModalOpen, setPdfRangeModalOpen] = useState(false);
   const [pdfStartIndex, setPdfStartIndex] = useState('1');
   const [pdfEndIndex, setPdfEndIndex] = useState('');
-  
+
   // Exam modals state
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editModal, setEditModal] = useState<{ isOpen: boolean; exam: CourseExam | null }>({ isOpen: false, exam: null });
   const [deleteDialog, setDeleteDialog] = useState<{ isOpen: boolean; exam: CourseExam | null }>({ isOpen: false, exam: null });
   const [questionManagerModal, setQuestionManagerModal] = useState<{ isOpen: boolean; exam: CourseExam | null; tabIndex: number }>({ isOpen: false, exam: null, tabIndex: 0 });
   const [actionLoading, setActionLoading] = useState(false);
-  
+
   // Create exam form state
   const [createForm, setCreateForm] = useState({
     title: '',
@@ -307,7 +308,7 @@ const CourseDetailsScreen = () => {
     is_active: true,
     attempt_limit: '',
   });
-  
+
   // Edit exam form state
   const [editForm, setEditForm] = useState({
     title: '',
@@ -320,7 +321,7 @@ const CourseDetailsScreen = () => {
     is_active: true,
     attempt_limit: '',
   });
-  
+
   useEffect(() => {
     if (editModal.exam) {
       setEditForm({
@@ -336,7 +337,7 @@ const CourseDetailsScreen = () => {
       });
     }
   }, [editModal.exam]);
-  
+
   // Question manager state
   const [singleImageQuestion, setSingleImageQuestion] = useState({
     text: '',
@@ -364,10 +365,11 @@ const CourseDetailsScreen = () => {
   );
   const courseTabItems = useMemo(() => {
     const base = [
-      { key: 'lectures' as CourseTabKey, label: 'المحتوى', icon: 'menu-book' },
+      { key: 'files' as CourseTabKey, label: 'ملفات', icon: 'folder' },
       { key: 'exams' as CourseTabKey, label: 'امتحانات', icon: 'grading' },
       { key: 'live' as CourseTabKey, label: 'مباشر', icon: 'live-tv' },
-      { key: 'files' as CourseTabKey, label: 'ملفات', icon: 'folder' },
+
+      { key: 'lectures' as CourseTabKey, label: 'المحتوى', icon: 'menu-book' },
     ];
 
     if (isTeacher) {
@@ -417,7 +419,7 @@ const CourseDetailsScreen = () => {
     try {
       const token = await storage.getItem('token');
       setAuthToken(token);
-      
+
       // Check user role
       let userIsTeacher = false;
       try {
@@ -431,28 +433,28 @@ const CourseDetailsScreen = () => {
       } catch (err) {
         console.error('Error checking user role:', err);
       }
-      
+
       // Fetch course details
       const detailsResponse = await baseUrl.get<CourseResponse>(`api/course/${courseId}/details`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       setCourse(detailsResponse.data?.course ?? null);
       setLectures(detailsResponse.data?.lectures ?? []);
-      
+
       // Fetch course exams - use different endpoint for students vs teachers
       if (token) {
         try {
-          const endpoint = userIsTeacher 
+          const endpoint = userIsTeacher
             ? `api/course/${courseId}/course-exams`
             : `api/exams/course/${courseId}/student`;
-          
+
           const examsResponse = await baseUrl.get<{ exams?: CourseExam[] } | CourseExam[]>(
             endpoint,
             {
               headers: { Authorization: `Bearer ${token}` },
             }
           );
-          
+
           // Handle different response structures
           let exams: CourseExam[] = [];
           if (examsResponse.data) {
@@ -743,7 +745,7 @@ const CourseDetailsScreen = () => {
   const generateCodeCardHTML = (code: CourseActivationCode, logoBase64: string, courseName?: string, teacherName?: string, gradeName?: string) => {
     const qrCodeUrl = code.qr_code || '';
     const codeText = code.code || '—';
-    
+
     return `
       <div style="
         width: 100%;
@@ -887,24 +889,24 @@ const CourseDetailsScreen = () => {
 
     try {
       setCodesLoading(true);
-      
+
       // تحميل اللوجو وتحويله إلى base64
       let logoBase64 = '';
       try {
         console.log('[PDF] Starting logo load...');
         const logoModule = require('@/assets/images/Picsart_25-08-26_23-28-39-014.png');
         const logoAsset = Asset.fromModule(logoModule);
-        
+
         // تحميل الصورة
         await logoAsset.downloadAsync();
         console.log('[PDF] Logo asset downloaded:', {
           localUri: logoAsset.localUri,
           uri: logoAsset.uri,
         });
-        
+
         // الحصول على URI - في بعض الحالات نحتاج لاستخدام uri مباشرة
         let logoUri: string | null = null;
-        
+
         // محاولة الحصول على localUri أولاً
         if (logoAsset.localUri) {
           logoUri = logoAsset.localUri;
@@ -933,7 +935,7 @@ const CourseDetailsScreen = () => {
             logoUri = logoAsset.uri;
           }
         }
-        
+
         if (logoUri) {
           // التحقق من أن الملف موجود
           const fileInfo = await FileSystem.getInfoAsync(logoUri);
@@ -961,39 +963,39 @@ const CourseDetailsScreen = () => {
         // استمر بدون اللوجو إذا فشل التحميل
         logoBase64 = '';
       }
-      
+
       if (!logoBase64) {
         console.warn('[PDF] Logo base64 is empty, cards will be generated without logo watermark');
       }
-      
+
       const courseName = course?.title || '';
       const teacherName = course?.teacher_name || currentUser?.name || 'شريف رشدي';
       const gradeName = course?.grade_name || 'الصف الثالث الثانوي';
-      
+
       // تحديد الأكواد المطلوبة
       const start = startIdx !== undefined ? Math.max(0, startIdx - 1) : 0;
       const end = endIdx !== undefined ? Math.min(activationCodes.length, endIdx) : activationCodes.length;
       const selectedCodes = activationCodes.slice(start, end);
-      
+
       if (selectedCodes.length === 0) {
         Alert.alert('خطأ', 'لا توجد أكواد في النطاق المحدد.');
         setCodesLoading(false);
         return;
       }
-      
+
       // تقسيم الأكواد إلى مجموعات من 20 كود لكل صفحة (4 أعمدة × 5 صفوف)
       const codesPerPage = 20;
       const columns = 4;
       const rowsPerPage = 5;
-      
+
       // إنشاء HTML لجميع الصفحات
       let allPagesHTML = '';
-      
+
       for (let pageIndex = 0; pageIndex < Math.ceil(selectedCodes.length / codesPerPage); pageIndex++) {
         const pageStartIdx = pageIndex * codesPerPage;
         const pageEndIdx = Math.min(pageStartIdx + codesPerPage, selectedCodes.length);
         const pageCodes = selectedCodes.slice(pageStartIdx, pageEndIdx);
-        
+
         // إنشاء grid من 4 أعمدة و 5 صفوف مع هوامش متساوية
         let pageHTML = '';
         for (let row = 0; row < rowsPerPage; row++) {
@@ -1014,14 +1016,14 @@ const CourseDetailsScreen = () => {
           }
           pageHTML += '</div>';
         }
-        
+
         allPagesHTML += `
           <div style="page-break-after: ${pageIndex < Math.ceil(selectedCodes.length / codesPerPage) - 1 ? 'always' : 'auto'}; padding: 10mm; page-break-inside: avoid;">
             ${pageHTML}
           </div>
         `;
       }
-      
+
       const fullHTML = `
         <!DOCTYPE html>
         <html dir="rtl">
@@ -1054,13 +1056,13 @@ const CourseDetailsScreen = () => {
           </body>
         </html>
       `;
-      
+
       // إنشاء PDF
       const { uri } = await Print.printToFileAsync({
         html: fullHTML,
         base64: false,
       });
-      
+
       // مشاركة الملف
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
@@ -1070,7 +1072,7 @@ const CourseDetailsScreen = () => {
       } else {
         Alert.alert('نجح', `تم إنشاء PDF بنجاح في: ${uri}`);
       }
-      
+
       setPdfRangeModalOpen(false);
       setPdfStartIndex('1');
       setPdfEndIndex('');
@@ -1383,20 +1385,20 @@ const CourseDetailsScreen = () => {
 
   const getExamAvailabilityStatus = (exam: CourseExam) => {
     const now = new Date();
-    
+
     if (!exam.is_visible_to_students) {
       return { label: 'مخفي', color: '#6B7280', bg: '#F3F4F6' };
     }
-    
+
     const visibilityEndDate = parseDateSafe(exam.visibility_end_date);
     if (visibilityEndDate && now > visibilityEndDate) {
       return { label: 'انتهى', color: '#DC2626', bg: '#FEE2E2' };
     }
-    
+
     if (visibilityEndDate && now < visibilityEndDate) {
       return { label: 'متاح الآن', color: '#16A34A', bg: '#DCFCE7' };
     }
-    
+
     return { label: 'متاح الآن', color: '#16A34A', bg: '#DCFCE7' };
   };
 
@@ -1433,22 +1435,22 @@ const CourseDetailsScreen = () => {
       duration_minutes: payload.duration_minutes === '' ? undefined : Number(payload.duration_minutes),
       attempt_limit: payload.attempt_limit === '' ? undefined : Number(payload.attempt_limit),
     };
-    
+
     Object.keys(normalized).forEach((key) => {
       if (normalized[key] === '' || normalized[key] === null) {
         delete normalized[key];
       }
     });
-    
+
     return normalized;
   };
 
   const buildExamPayload = (payload: any) => {
     const jsonPayload: any = {};
-    
+
     if (payload.courseId !== undefined) jsonPayload.courseId = payload.courseId;
     if (payload.course_id !== undefined) jsonPayload.courseId = payload.course_id;
-    
+
     if (payload.title !== undefined) jsonPayload.title = payload.title;
     if (payload.questions_count !== undefined) jsonPayload.questionsCount = payload.questions_count;
     if (payload.duration_minutes !== undefined) jsonPayload.durationMinutes = payload.duration_minutes;
@@ -1462,7 +1464,7 @@ const CourseDetailsScreen = () => {
     }
     if (payload.is_active !== undefined) jsonPayload.isActive = payload.is_active;
     if (payload.attempt_limit !== undefined) jsonPayload.attemptLimit = payload.attempt_limit;
-    
+
     return jsonPayload;
   };
 
@@ -1604,15 +1606,15 @@ const CourseDetailsScreen = () => {
 
   const renderHero = () => (
     <View style={styles.heroCard}>
-        <Image
-          source={{
-            uri:
-              course?.avatar ||
+      <Image
+        source={{
+          uri:
+            course?.avatar ||
             'https://via.placeholder.com/1200x600/1E88E5/FFFFFF?text=Course+Cover',
-          }}
+        }}
         style={styles.heroBackground}
-          contentFit="cover"
-        />
+        contentFit="cover"
+      />
       <View style={styles.heroGradient} />
       <View style={styles.heroContentCompact}>
         <View style={styles.heroHeaderRow}>
@@ -1631,39 +1633,39 @@ const CourseDetailsScreen = () => {
           </TouchableOpacity>
         </View>
         <Text style={styles.heroTitleCompact}>{course?.title || 'عنوان الكورس'}</Text>
-          {course?.description ? (
+        {course?.description ? (
           <Text style={styles.heroSubtitleCompact} numberOfLines={2}>
-              {course.description}
-            </Text>
-          ) : null}
+            {course.description}
+          </Text>
+        ) : null}
         <View style={styles.heroMiniStatsRow}>
           <View style={styles.heroMiniStat}>
             <Text style={styles.heroMiniLabel}>المحاضرات</Text>
             <Text style={styles.heroMiniValue}>{lectures.length}</Text>
-            </View>
+          </View>
           <View style={styles.heroMiniDivider} />
           <View style={styles.heroMiniStat}>
             <Text style={styles.heroMiniLabel}>المستوى</Text>
             <Text style={styles.heroMiniValue}>{course?.level || 'متنوع'}</Text>
-            </View>
+          </View>
           <View style={styles.heroMiniDivider} />
           <View style={styles.heroMiniStat}>
             <Text style={styles.heroMiniLabel}>الطلاب</Text>
             <Text style={styles.heroMiniValue}>{course?.total_students ? `${course.total_students}+` : 'متزايد'}</Text>
-            </View>
           </View>
-          {isTeacher && (
-            <TouchableOpacity
-              style={[styles.activateStudentButton, { backgroundColor: colors.success }]}
-              onPress={() => setActivateStudentModalOpen(true)}
-              activeOpacity={0.85}
-            >
-              <MaterialIcons name="person-add" size={20} color="#FFFFFF" />
-              <Text style={styles.activateStudentButtonText}>تفعيل طالب</Text>
-            </TouchableOpacity>
-          )}
         </View>
+        {isTeacher && (
+          <TouchableOpacity
+            style={[styles.activateStudentButton, { backgroundColor: colors.success }]}
+            onPress={() => setActivateStudentModalOpen(true)}
+            activeOpacity={0.85}
+          >
+            <MaterialIcons name="person-add" size={20} color="#FFFFFF" />
+            <Text style={styles.activateStudentButtonText}>تفعيل طالب</Text>
+          </TouchableOpacity>
+        )}
       </View>
+    </View>
   );
 
   const renderLecture = (lecture: Lecture) => {
@@ -2000,203 +2002,190 @@ const CourseDetailsScreen = () => {
       <View
         key={lecture.id}
         style={[
-          styles.lectureCardModern,
+          styles.lectureCardNew,
           {
             backgroundColor: colors.cardBackground,
-            borderColor: isExpanded ? colors.primary : colors.cardBorder,
+            borderColor: isExpanded ? colors.primary : 'transparent',
+            elevation: isExpanded ? 4 : 2,
             shadowColor: isExpanded ? colors.primary : '#000',
           },
         ]}
       >
-        <View style={styles.lectureCardContent}>
-          {/* Top: Action Icons Row (for teachers) */}
+        {/* Gradient Stripe */}
+        <LinearGradient
+          colors={lecture.locked && !isTeacher ? ['#EF4444', '#B91C1C'] : ['#3B82F6', '#1D4ED8']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{ height: 4, width: '100%' }}
+        />
+
+        <View style={styles.lectureCardInner}>
+          {/* Teacher Controls - Now nicer and cleaner */}
           {isTeacher && (
-            <View style={styles.lectureActionsTopRow}>
+            <View style={[styles.teacherToolbar, { borderBottomColor: colorScheme === 'dark' ? colors.cardBorder : '#F1F5F9' }]}>
+              <View style={styles.teacherToolbarLeft}>
+                <TouchableOpacity
+                  onPress={() => confirmDeleteLecture(lecture)}
+                  style={[styles.teacherToolBtnDestructive, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FEF2F2' }]}
+                >
+                  <MaterialIcons name="delete-outline" size={16} color={colors.error} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => openEditLecture(lecture)}
+                  style={[styles.teacherToolBtn, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EFF6FF' }]}
+                >
+                  <MaterialIcons name="edit" size={16} color={colors.primary} />
+                </TouchableOpacity>
+              </View>
+
               <TouchableOpacity
                 onPress={() => toggleLectureVisibility(lecture.id, isVisible)}
-                style={[
-                  styles.actionIconTop,
-                  {
-                    backgroundColor: isVisible
-                      ? (colorScheme === 'dark' ? '#14532D' : '#D1FAE5')
-                      : (colorScheme === 'dark' ? '#78350F' : '#FEF3C7'),
-                  },
-                ]}
-                activeOpacity={0.7}
                 disabled={isLoading}
+                style={[styles.teacherToolStatus, { backgroundColor: isVisible ? '#DCFCE7' : '#FEF2F2' }]}
               >
                 {isLoading ? (
-                  <ActivityIndicator size="small" color={isVisible ? colors.success : colors.warning} />
+                  <ActivityIndicator size="small" color={isVisible ? colors.success : colors.error} />
                 ) : (
-                  <MaterialIcons
-                    name={isVisible ? 'visibility' : 'visibility-off'}
-                    size={18}
-                    color={isVisible ? colors.success : colors.warning}
-                  />
+                  <>
+                    <Text style={[styles.teacherToolStatusText, { color: isVisible ? '#166534' : '#991B1B' }]}>
+                      {isVisible ? 'ظاهرة للطلاب' : 'مخفية'}
+                    </Text>
+                    <MaterialIcons name={isVisible ? 'visibility' : 'visibility-off'} size={14} color={isVisible ? '#166534' : '#991B1B'} />
+                  </>
                 )}
               </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => openEditLecture(lecture)}
-                style={[styles.actionIconTop, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EFF6FF' }]}
-                activeOpacity={0.7}
-              >
-                <MaterialIcons name="edit" size={18} color={colors.primary} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => confirmDeleteLecture(lecture)}
-                style={[styles.actionIconTop, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FEE2E2' }]}
-                activeOpacity={0.7}
-              >
-                <MaterialIcons name="delete-outline" size={18} color={colors.error} />
-              </TouchableOpacity>
-              {canExpand && (
-                <TouchableOpacity
-                  onPress={() => toggleLecture(lecture.id)}
-                  style={[styles.actionIconTop, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EFF6FF' }]}
-                  activeOpacity={0.7}
-                >
-                  <MaterialIcons name={isExpanded ? 'expand-less' : 'expand-more'} size={18} color={colors.primary} />
-                </TouchableOpacity>
-              )}
             </View>
           )}
 
-          {/* Main Content Row */}
-          <View style={styles.lectureMainRow}>
-            {/* Center: Lecture Info */}
+          {/* Main Card Content */}
+          <View style={styles.lectureMainContent}>
+            {/* Left Action Button (Play/Lock) */}
             <TouchableOpacity
-              style={styles.lectureInfoModern}
+              activeOpacity={0.8}
               onPress={() => canExpand && toggleLecture(lecture.id)}
-              activeOpacity={0.7}
               disabled={!canExpand}
+              style={[
+                styles.lectureFab,
+                {
+                  backgroundColor: lecture.locked && !isTeacher
+                    ? (colorScheme === 'dark' ? '#450A0A' : '#FEF2F2')
+                    : (isExpanded ? colors.primary : (colorScheme === 'dark' ? '#1E293B' : '#F1F5F9'))
+                }
+              ]}
             >
-              {typeof lecture.position === 'number' && (
-                <View style={[styles.positionBadgeModern, { 
-                  backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E0F2FE',
-                  borderColor: colorScheme === 'dark' ? '#1E40AF' : '#0284C7',
-                  alignSelf: 'flex-start',
-                  marginBottom: 8,
-                }]}>
-                  <Text style={[styles.positionBadgeTextModern, { color: colorScheme === 'dark' ? '#60A5FA' : '#0284C7' }]}>
-                    #{lecture.position}
-                  </Text>
-                </View>
-              )}
-              <Text style={[styles.lectureTitleModern, { color: colors.text }]} numberOfLines={2}>
-                {lecture.title}
-              </Text>
-              {lecture.created_at && (
-                <View style={styles.lectureMetaRow}>
-                  <MaterialIcons name="calendar-today" size={14} color={colors.secondary} />
-                  <Text style={[styles.lectureDateModern, { color: colors.secondary }]}>
-                    {formatDate(lecture.created_at)}
-                  </Text>
-                </View>
-              )}
-              {lecture.exam && (
-                <View style={styles.lectureMetaRow}>
-                  <MaterialIcons 
-                    name="quiz" 
-                    size={14} 
-                    color={lecture.exam.is_visible ? colors.success : colors.warning} 
-                  />
-                  <Text style={[styles.lectureMetaText, { color: lecture.exam.is_visible ? colors.success : colors.warning }]}>
-                    امتحان {lecture.exam.is_visible ? 'متاح' : 'مخفي'}
-                  </Text>
-                </View>
-              )}
+              <MaterialIcons
+                name={lecture.locked && !isTeacher ? 'lock' : (isExpanded ? 'expand-less' : 'play-arrow')}
+                size={28}
+                color={lecture.locked && !isTeacher ? colors.error : (isExpanded ? '#FFFFFF' : colors.primary)}
+              />
             </TouchableOpacity>
 
-            {/* Right: Play Button */}
+            {/* Right Info Area */}
             <TouchableOpacity
+              style={styles.lectureInfoArea}
               onPress={() => canExpand && toggleLecture(lecture.id)}
-              activeOpacity={0.7}
               disabled={!canExpand}
-              style={styles.lecturePlayWrapper}
+              activeOpacity={1}
             >
-              <View
-                style={[
-                  styles.lecturePlayIconModern,
-                  {
-                    backgroundColor: lecture.locked 
-                      ? (colorScheme === 'dark' ? '#7F1D1D' : '#FEE2E2')
-                      : (colorScheme === 'dark' ? '#1E3A8A' : '#3B82F6'),
-                  },
-                ]}
-              >
-                <MaterialIcons
-                  name={lecture.locked ? 'lock' : 'play-arrow'}
-                  size={32}
-                  color="#FFFFFF"
-                />
+              <View style={styles.lectureHeaderBadges}>
+                {lecture.exam && (
+                  <View style={[styles.miniBadge, { backgroundColor: lecture.exam.is_visible ? (colorScheme === 'dark' ? '#064E3B' : '#DCFCE7') : (colorScheme === 'dark' ? '#450A0A' : '#FEF2F2') }]}>
+                    <Text style={[styles.miniBadgeText, { color: lecture.exam.is_visible ? (colorScheme === 'dark' ? '#6EE7B7' : '#15803D') : (colorScheme === 'dark' ? '#FCA5A5' : '#B91C1C') }]}>
+                      {lecture.exam.is_visible ? 'امتحان متاح' : 'امتحان قريباً'}
+                    </Text>
+                    <MaterialIcons name="assignment" size={10} color={lecture.exam.is_visible ? (colorScheme === 'dark' ? '#6EE7B7' : '#15803D') : (colorScheme === 'dark' ? '#FCA5A5' : '#B91C1C')} />
+                  </View>
+                )}
+                <View style={[styles.miniBadge, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EEF2FF' }]}>
+                  <Text style={[styles.miniBadgeText, { color: colorScheme === 'dark' ? '#94A3B8' : '#64748B' }]}>#{lecture.position}</Text>
+                </View>
+              </View>
+
+              <Text style={[styles.lectureTitleNew, { color: colors.text }]} numberOfLines={2}>
+                {lecture.title}
+              </Text>
+
+              <View style={styles.lectureMetaNew}>
+                <Text style={styles.lectureDateNew}>{formatDate(lecture.created_at)}</Text>
+                <MaterialIcons name="calendar-today" size={12} color="#94A3B8" />
               </View>
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Expanded Content */}
         {isExpanded && (
-          <View style={styles.lectureBody}>
-            <View style={[styles.lectureTabHeader, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EEF2FF' }]}>
+          <View
+            style={[
+              styles.lectureExpandedSection,
+              { backgroundColor: colorScheme === 'dark' ? colors.cardBackground : '#F8FAFC', borderTopColor: colors.cardBorder },
+            ]}
+          >
+            {/* Tabs Header */}
+            {/* Tabs Grid */}
+            <View style={[styles.tabsGrid, { borderBottomColor: colors.cardBorder }]}>
               {tabConfig.map((tab, index) => {
-                const isActive = activeTab === index;
+                const active = activeTab === index;
                 return (
                   <TouchableOpacity
                     key={tab.key}
                     style={[
-                      styles.lectureTabButton, 
-                      { backgroundColor: isActive ? colors.primary : colors.cardBackground, borderColor: isActive ? colors.primary : colors.cardBorder },
-                      isActive && styles.lectureTabButtonActive
+                      styles.gridTabBtn,
+                      {
+                        backgroundColor: active
+                          ? (isTeacher || !lecture.locked ? (colorScheme === 'dark' ? colors.surfaceVariant : '#EFF6FF') : 'transparent')
+                          : (colorScheme === 'dark' ? colors.cardBackground : '#FFFFFF'),
+                        borderColor: active
+                          ? colors.primary
+                          : (colorScheme === 'dark' ? '#334155' : '#E2E8F0'),
+                      }
                     ]}
                     onPress={() => setActiveTab(index)}
-                    activeOpacity={0.8}
                   >
-                    <MaterialIcons
-                      name={tab.icon}
-                      size={18}
-                      color={isActive ? '#FFFFFF' : colors.primary}
-                    />
+                    <View style={[
+                      styles.gridTabBadge,
+                      active
+                        ? { backgroundColor: colors.primary }
+                        : { backgroundColor: (colorScheme === 'dark' ? '#334155' : '#F1F5F9') }
+                    ]}>
+                      <Text style={[
+                        styles.gridTabBadgeText,
+                        active
+                          ? { color: '#FFF' }
+                          : { color: (colorScheme === 'dark' ? '#94A3B8' : '#64748B') }
+                      ]}>
+                        {tab.count !== undefined ? tab.count : (tab.badge || '')}
+                      </Text>
+                    </View>
                     <Text style={[
-                      styles.lectureTabButtonText, 
-                      { color: isActive ? '#FFFFFF' : colors.text },
-                      isActive && styles.lectureTabButtonTextActive
+                      styles.gridTabLabel,
+                      active
+                        ? { color: colors.primary }
+                        : { color: (colorScheme === 'dark' ? '#CBD5E1' : '#64748B') }
                     ]}>
                       {tab.label}
                     </Text>
-                    {tab.count !== undefined ? (
-                      <View style={[
-                        styles.lectureTabBadge, 
-                        { borderColor: isActive ? '#FFFFFF' : colors.cardBorder },
-                        isActive && styles.lectureTabBadgeActive
-                      ]}>
-                        <Text style={[
-                          styles.lectureTabBadgeText, 
-                          { color: isActive ? '#FFFFFF' : colors.primary },
-                          isActive && styles.lectureTabBadgeTextActive
-                        ]}>
-                          {tab.count}
-                        </Text>
-                      </View>
-                    ) : null}
+                    <MaterialIcons
+                      name={tab.icon}
+                      size={16}
+                      color={active ? colors.primary : (colorScheme === 'dark' ? '#94A3B8' : '#94A3B8')}
+                    />
                   </TouchableOpacity>
-                );
+                )
               })}
             </View>
-            <View style={styles.lectureTabContent}>{renderTabContent()}</View>
+
+            {/* Content Area */}
+            <View style={styles.lectureContentArea}>
+              {renderTabContent()}
+            </View>
           </View>
         )}
+
         {!canExpand && (
-          <View
-            style={[
-              styles.lectureLockedMessage,
-              {
-                backgroundColor: colorScheme === 'dark' ? '#7F1D1D' : '#FEE2E2',
-                borderTopColor: colors.error,
-              },
-            ]}
-          >
-            <MaterialIcons name="lock" size={20} color={colors.error} />
-            <Text style={[styles.lectureLockedText, { color: colors.error }]}>
-              يجب حل امتحانات المحاضرات السابقة لفتح هذه المحاضرة
-            </Text>
+          <View style={[styles.lockedBanner, { backgroundColor: colorScheme === 'dark' ? '#450A0A' : '#FEF2F2' }]}>
+            <Text style={styles.lockedBannerText}>يجب إكمال المتطلبات السابقة لفتح هذه المحاضرة</Text>
+            <MaterialIcons name="lock" size={14} color="#EF4444" />
           </View>
         )}
       </View>
@@ -2540,10 +2529,10 @@ const CourseDetailsScreen = () => {
             <TouchableOpacity style={[styles.modalButton, styles.modalButtonCancel]} onPress={() => setActivateStudentModalOpen(false)} disabled={activatingStudent}>
               <Text style={styles.modalButtonCancelText}>إلغاء</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
-              style={[styles.modalButton, styles.modalButtonPrimary, { flexDirection: 'row-reverse', gap: 8 }]} 
-              onPress={handleActivateStudent} 
-              disabled={activatingStudent} 
+            <TouchableOpacity
+              style={[styles.modalButton, styles.modalButtonPrimary, { flexDirection: 'row-reverse', gap: 8 }]}
+              onPress={handleActivateStudent}
+              disabled={activatingStudent}
               activeOpacity={0.85}
             >
               {activatingStudent ? (
@@ -2577,7 +2566,7 @@ const CourseDetailsScreen = () => {
         setCourseExams([]);
         return;
       }
-      
+
       // Check user role
       let userIsTeacher = false;
       try {
@@ -2589,18 +2578,18 @@ const CourseDetailsScreen = () => {
       } catch (err) {
         console.error('Error checking user role:', err);
       }
-      
-      const endpoint = userIsTeacher 
+
+      const endpoint = userIsTeacher
         ? `api/course/${courseId}/course-exams`
         : `api/exams/course/${courseId}/student`;
-      
+
       const examsResponse = await baseUrl.get<{ exams?: CourseExam[] } | CourseExam[]>(
         endpoint,
         {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
-      
+
       // Handle different response structures
       let exams: CourseExam[] = [];
       if (examsResponse.data) {
@@ -2624,7 +2613,7 @@ const CourseDetailsScreen = () => {
       } catch (roleErr) {
         // Ignore role check error
       }
-      
+
       // For students, 403 might mean no exams available (not an error)
       if (err?.response?.status === 403 && !userIsTeacher) {
         setCourseExams([]);
@@ -2663,14 +2652,14 @@ const CourseDetailsScreen = () => {
         ...normalizedPayload,
         courseId: courseId,
       });
-      
+
       await baseUrl.post(`/api/exams`, requestData, {
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
       });
-      
+
       Alert.alert('نجح', 'تم إنشاء الامتحان بنجاح');
       setCreateModalOpen(false);
       setCreateForm({
@@ -2760,19 +2749,19 @@ const CourseDetailsScreen = () => {
     const renderExamCard = ({ item: exam }: { item: CourseExam }) => {
       const availabilityStatus = getExamAvailabilityStatus(exam);
       const active = !!exam.is_active;
-      
-    return (
-      <View style={[styles.examGridCard, { width: cardWidth, backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.examCardContent}>
-          <View style={styles.examCardIconHeader}>
-            <View style={[styles.examCardIconWrapper, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD', borderColor: colors.cardBorder }]}>
-              <MaterialIcons name="workspace-premium" size={28} color={colors.primary} />
+
+      return (
+        <View style={[styles.examGridCard, { width: cardWidth, backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+          <View style={styles.examCardContent}>
+            <View style={styles.examCardIconHeader}>
+              <View style={[styles.examCardIconWrapper, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD', borderColor: colors.cardBorder }]}>
+                <MaterialIcons name="workspace-premium" size={28} color={colors.primary} />
+              </View>
             </View>
-          </View>
-          <View style={styles.examCardHeader}>
-            <Text style={[styles.examCardTitle, { color: colors.text }]} numberOfLines={2}>{exam.title}</Text>
-          </View>
-            
+            <View style={styles.examCardHeader}>
+              <Text style={[styles.examCardTitle, { color: colors.text }]} numberOfLines={2}>{exam.title}</Text>
+            </View>
+
             <View style={styles.examCardInfo}>
               <View style={styles.examCardInfoRow}>
                 <MaterialIcons name="menu-book" size={16} color={colors.secondary} />
@@ -2804,7 +2793,7 @@ const CourseDetailsScreen = () => {
                 </Text>
               </View>
             </View>
-            
+
             <View style={styles.examCardBadges}>
               <View style={[styles.examBadge, { backgroundColor: availabilityStatus.bg }]}>
                 <Text style={[styles.examBadgeText, { color: availabilityStatus.color }]}>
@@ -2829,9 +2818,9 @@ const CourseDetailsScreen = () => {
                 </View>
               )}
             </View>
-            
+
             <Text style={[styles.examCardDate, { color: colors.secondary }]}>تاريخ الإنشاء: {formatDate(exam.created_at)}</Text>
-            
+
             <TouchableOpacity
               style={[styles.examCardButton, { backgroundColor: colors.primary }]}
               onPress={() => handleStartCourseExam(exam.id)}
@@ -2841,13 +2830,13 @@ const CourseDetailsScreen = () => {
                 {isTeacher
                   ? 'عرض الامتحان'
                   : exam.can_attempt === false
-                  ? 'عرض الامتحان'
-                  : exam.attempts_count && exam.attempts_count > 0
-                  ? `محاولة جديدة (${exam.attempts_count + 1})`
-                  : 'ابدأ الامتحان'}
+                    ? 'عرض الامتحان'
+                    : exam.attempts_count && exam.attempts_count > 0
+                      ? `محاولة جديدة (${exam.attempts_count + 1})`
+                      : 'ابدأ الامتحان'}
               </Text>
             </TouchableOpacity>
-            
+
             {isTeacher && (
               <View style={styles.examCardActions}>
                 <TouchableOpacity
@@ -2912,7 +2901,7 @@ const CourseDetailsScreen = () => {
             </TouchableOpacity>
           )}
         </View>
-        
+
         {examsLoading ? (
           <View style={[styles.tabEmptyState, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
             <ActivityIndicator size="large" color={colors.primary} />
@@ -3033,8 +3022,8 @@ const CourseDetailsScreen = () => {
                       {stream.status === 'started'
                         ? 'البث متاح الآن'
                         : stream.status === 'idle'
-                        ? 'سيتم بدء البث قريباً'
-                        : 'يمكنك مشاهدة التسجيل'}
+                          ? 'سيتم بدء البث قريباً'
+                          : 'يمكنك مشاهدة التسجيل'}
                     </Text>
                   </View>
                 </View>
@@ -3862,7 +3851,7 @@ const CourseDetailsScreen = () => {
               <Text style={[styles.formLabel, { color: colors.text, marginBottom: 12, textAlign: 'center' }]}>
                 إجمالي الأكواد المتاحة: {activationCodes.length}
               </Text>
-              
+
               <View style={styles.formGroup}>
                 <Text style={[styles.formLabel, { color: colors.text }]}>من رقم *</Text>
                 <TextInput
@@ -3876,7 +3865,7 @@ const CourseDetailsScreen = () => {
                   writingDirection="rtl"
                 />
               </View>
-              
+
               <View style={styles.formGroup}>
                 <Text style={[styles.formLabel, { color: colors.text }]}>إلى رقم *</Text>
                 <TextInput
@@ -3900,24 +3889,24 @@ const CourseDetailsScreen = () => {
             <TouchableOpacity style={[styles.modalButton, styles.modalButtonCancel]} onPress={() => setPdfRangeModalOpen(false)} disabled={codesLoading}>
               <Text style={styles.modalButtonCancelText}>إلغاء</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
-              style={[styles.modalButton, styles.modalButtonPrimary]} 
+            <TouchableOpacity
+              style={[styles.modalButton, styles.modalButtonPrimary]}
               onPress={() => {
                 const start = Number(pdfStartIndex);
                 const end = pdfEndIndex ? Number(pdfEndIndex) : undefined;
-                
+
                 if (!Number.isFinite(start) || start < 1 || start > activationCodes.length) {
                   Alert.alert('خطأ', 'من فضلك أدخل رقم بداية صحيح.');
                   return;
                 }
-                
+
                 if (end !== undefined && (!Number.isFinite(end) || end < start || end > activationCodes.length)) {
                   Alert.alert('خطأ', 'من فضلك أدخل رقم نهاية صحيح.');
                   return;
                 }
-                
+
                 generatePDFForCodes(start, end);
-              }} 
+              }}
               disabled={codesLoading}
             >
               {codesLoading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.modalButtonPrimaryText}>تحميل</Text>}
@@ -4010,35 +3999,47 @@ const CourseDetailsScreen = () => {
   };
 
   const renderCourseTabsHeader = () => (
-    <View style={styles.courseTabsWrapper}>
-      {courseTabItems.map((tab) => {
-        const active = activeCourseTab === tab.key;
-        return (
-          <TouchableOpacity
-            key={tab.key}
-            style={[
-              styles.courseTabButton, 
-              { backgroundColor: active ? colors.primary : colors.cardBackground, borderColor: active ? colors.primary : colors.cardBorder },
-              active && styles.courseTabButtonActive
-            ]}
-            onPress={() => setActiveCourseTab(tab.key)}
-            activeOpacity={0.9}
-          >
-            <View style={[
-              styles.courseTabIconWrapper, 
-              { backgroundColor: active ? 'rgba(255,255,255,0.2)' : (colorScheme === 'dark' ? colors.surfaceVariant : '#E3F2FD') },
-              active && styles.courseTabIconWrapperActive
-            ]}>
-              <MaterialIcons name={tab.icon as any} size={20} color={active ? '#FFFFFF' : colors.primary} />
-            </View>
-            <Text style={[
-              styles.courseTabLabel, 
-              { color: active ? '#FFFFFF' : colors.text },
-              active && styles.courseTabLabelActive
-            ]}>{tab.label}</Text>
-          </TouchableOpacity>
-        );
-      })}
+    <View style={{ marginBottom: 16 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.courseTabsContent}
+        style={styles.courseTabsScroll}
+      >
+        {courseTabItems.map((tab) => {
+          const active = activeCourseTab === tab.key;
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              style={[
+                styles.courseTabButton,
+                {
+                  backgroundColor: active
+                    ? colors.primary
+                    : (colorScheme === 'dark' ? colors.cardBackground : '#FFFFFF'),
+                  borderColor: active
+                    ? colors.primary
+                    : (colorScheme === 'dark' ? colors.cardBorder : '#E2E8F0')
+                },
+                active && styles.courseTabButtonActive
+              ]}
+              onPress={() => setActiveCourseTab(tab.key)}
+              activeOpacity={0.9}
+            >
+              <MaterialIcons
+                name={tab.icon as any}
+                size={18}
+                color={active ? '#FFFFFF' : (colorScheme === 'dark' ? '#94A3B8' : colors.primary)}
+              />
+              <Text style={[
+                styles.courseTabLabel,
+                { color: active ? '#FFFFFF' : (colorScheme === 'dark' ? '#CBD5E1' : colors.text) },
+                active && styles.courseTabLabelActive
+              ]}>{tab.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 
@@ -4064,11 +4065,11 @@ const CourseDetailsScreen = () => {
               <MaterialIcons name="close" size={24} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
-          
+
           <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
             <View style={[styles.modalSection, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
               <Text style={[styles.modalSectionTitle, { color: colors.text }]}>المعلومات الأساسية</Text>
-              
+
               <View style={styles.formGroup}>
                 <Text style={[styles.formLabel, { color: colors.text }]}>عنوان الامتحان *</Text>
                 <TextInput
@@ -4079,7 +4080,7 @@ const CourseDetailsScreen = () => {
                   placeholderTextColor={colors.secondary}
                 />
               </View>
-              
+
               <View style={styles.formRow}>
                 <View style={[styles.formGroup, { flex: 1 }]}>
                   <Text style={[styles.formLabel, { color: colors.text }]}>عدد الأسئلة *</Text>
@@ -4104,7 +4105,7 @@ const CourseDetailsScreen = () => {
                   />
                 </View>
               </View>
-              
+
               <View style={styles.formGroup}>
                 <View style={styles.switchRow}>
                   <Text style={[styles.formLabel, { color: colors.text }]}>إظهار الامتحان للطلاب</Text>
@@ -4140,10 +4141,10 @@ const CourseDetailsScreen = () => {
                 )}
               </View>
             </View>
-            
+
             <View style={[styles.modalSection, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
               <Text style={[styles.modalSectionTitle, { color: colors.text }]}>إعدادات عرض الإجابات</Text>
-              
+
               <View style={styles.formGroup}>
                 <View style={styles.switchRow}>
                   <Text style={[styles.formLabel, { color: colors.text }]}>إظهار الإجابات فور التسليم</Text>
@@ -4175,10 +4176,10 @@ const CourseDetailsScreen = () => {
                 )}
               </View>
             </View>
-            
+
             <View style={[styles.modalSection, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
               <Text style={[styles.modalSectionTitle, { color: colors.text }]}>حالة الامتحان والمحاولات</Text>
-              
+
               <View style={styles.formGroup}>
                 <View style={styles.switchRow}>
                   <Text style={[styles.formLabel, { color: colors.text }]}>الامتحان نشط</Text>
@@ -4190,7 +4191,7 @@ const CourseDetailsScreen = () => {
                   />
                 </View>
               </View>
-              
+
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>حد المحاولات</Text>
                 <TextInput
@@ -4204,7 +4205,7 @@ const CourseDetailsScreen = () => {
               </View>
             </View>
           </ScrollView>
-          
+
           <View style={styles.modalFooter}>
             <TouchableOpacity
               style={[styles.modalButton, styles.modalButtonCancel]}
@@ -4279,11 +4280,11 @@ const CourseDetailsScreen = () => {
                 <MaterialIcons name="close" size={24} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
-            
+
             <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
               <View style={styles.modalSection}>
                 <Text style={styles.modalSectionTitle}>المعلومات الأساسية</Text>
-                
+
                 <View style={styles.formGroup}>
                   <Text style={styles.formLabel}>عنوان الامتحان *</Text>
                   <TextInput
@@ -4292,7 +4293,7 @@ const CourseDetailsScreen = () => {
                     onChangeText={(text) => setEditForm({ ...editForm, title: text })}
                   />
                 </View>
-                
+
                 <View style={styles.formRow}>
                   <View style={[styles.formGroup, { flex: 1 }]}>
                     <Text style={styles.formLabel}>عدد الأسئلة *</Text>
@@ -4313,7 +4314,7 @@ const CourseDetailsScreen = () => {
                     />
                   </View>
                 </View>
-                
+
                 <View style={styles.formGroup}>
                   <View style={styles.switchRow}>
                     <Text style={styles.formLabel}>إظهار الامتحان للطلاب</Text>
@@ -4348,10 +4349,10 @@ const CourseDetailsScreen = () => {
                   )}
                 </View>
               </View>
-              
+
               <View style={styles.modalSection}>
                 <Text style={styles.modalSectionTitle}>إعدادات عرض الإجابات</Text>
-                
+
                 <View style={styles.formGroup}>
                   <View style={styles.switchRow}>
                     <Text style={styles.formLabel}>إظهار الإجابات فور التسليم</Text>
@@ -4382,10 +4383,10 @@ const CourseDetailsScreen = () => {
                   )}
                 </View>
               </View>
-              
+
               <View style={styles.modalSection}>
                 <Text style={styles.modalSectionTitle}>حالة الامتحان والمحاولات</Text>
-                
+
                 <View style={styles.formGroup}>
                   <View style={styles.switchRow}>
                     <Text style={styles.formLabel}>الامتحان نشط</Text>
@@ -4397,7 +4398,7 @@ const CourseDetailsScreen = () => {
                     />
                   </View>
                 </View>
-                
+
                 <View style={styles.formGroup}>
                   <Text style={styles.formLabel}>حد المحاولات</Text>
                   <TextInput
@@ -4411,7 +4412,7 @@ const CourseDetailsScreen = () => {
                 </View>
               </View>
             </ScrollView>
-            
+
             <View style={styles.modalFooter}>
               <TouchableOpacity
                 style={[styles.modalButton, styles.modalButtonCancel]}
@@ -4497,7 +4498,7 @@ const CourseDetailsScreen = () => {
           </>
         )}
       </ScrollView>
-      
+
       {/* Modals */}
       {renderCreateExamModal()}
       {renderEditExamModal()}
@@ -4666,7 +4667,7 @@ const styles = StyleSheet.create({
     elevation: 3,
     marginTop: 8,
     width: '100%',
-    alignSelf: 'stretch',direction:"ltr"
+    alignSelf: 'stretch', direction: "ltr"
   },
   lectureCardModern: {
     borderRadius: 20,
@@ -5146,7 +5147,7 @@ const styles = StyleSheet.create({
   },
   lectureTabContent: {
     marginTop: 14,
-    gap: 12,direction:'rtl'
+    gap: 12, direction: 'rtl'
   },
   tabEmptyState: {
     alignItems: 'center',
@@ -5302,54 +5303,42 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
-  courseTabsWrapper: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    justifyContent: 'space-between',
+  courseTabsScroll: {
     marginBottom: 16,
   },
+  courseTabsContent: {
+    paddingHorizontal: 4,
+    gap: 10,
+    flexDirection: 'row-reverse',
+  },
   courseTabButton: {
-    flexBasis: '48%',
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E0E7FF',
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    shadowColor: 'transparent',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
   },
   courseTabButtonActive: {
-    backgroundColor: '#1E88E5',
-    borderColor: '#1E88E5',
     shadowColor: '#1E88E5',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  courseTabIconWrapper: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: '#E3F2FD',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  courseTabIconWrapperActive: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    shadowOpacity: 0.3,
+    elevation: 4,
   },
   courseTabLabel: {
-    fontSize: 15,
-    color: '#1E40AF',
+    fontSize: 14,
+    fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   courseTabLabelActive: {
     color: '#FFFFFF',
   },
+
   courseExamCard: {
     marginTop: 16,
     borderRadius: 24,
@@ -6231,7 +6220,182 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
   },
+  // New Modern Lecture Card Styles
+  lectureCardNew: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+  },
+  lectureCardInner: {
+    padding: 16,
+    paddingTop: 12,
+  },
+  teacherToolbar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  teacherToolbarLeft: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  teacherToolBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  teacherToolBtnDestructive: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#FEF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  teacherToolStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  teacherToolStatusText: {
+    fontSize: 10,
+    fontFamily: Fonts?.arabicBold,
+  },
+  lectureMainContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  lectureInfoArea: {
+    flex: 1,
+    paddingLeft: 12, // Space from play button
+    alignItems: 'flex-end', // Right align for Arabic
+  },
+  lectureFab: {
+    width: 54,
+    height: 54,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#3B82F6',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  lectureTitleNew: {
+    fontSize: 17,
+    fontFamily: Fonts?.arabicBold,
+    textAlign: 'right',
+    lineHeight: 26,
+    marginBottom: 6,
+  },
+  lectureHeaderBadges: {
+    flexDirection: 'row-reverse',
+    gap: 8,
+    marginBottom: 8,
+  },
+  miniBadge: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  miniBadgeText: {
+    fontSize: 11,
+    fontFamily: Fonts?.arabicSemiBold,
+    color: '#64748B',
+  },
+  lectureMetaNew: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 6,
+  },
+  lectureDateNew: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic,
+    color: '#94A3B8',
+  },
+  lectureExpandedSection: {
+    backgroundColor: '#FAFAFA', // Lighter background
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  lectureContentArea: {
+    padding: 16,
+  },
+  tabsGrid: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    gap: 12,
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+  },
+  gridTabBtn: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    width: '48%', // Ensure 2 items per row
+  },
+  gridTabLabel: {
+    fontSize: 13,
+    fontFamily: Fonts?.arabicSemiBold,
+    color: '#64748B',
+  },
+  gridTabBadge: {
+    paddingHorizontal: 6,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridTabBadgeText: {
+    fontSize: 10,
+    fontFamily: Fonts?.arabicBold,
+    color: '#64748B',
+  },
+  lockedBanner: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.05)',
+  },
+  lockedBannerText: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabicSemiBold,
+    color: '#DC2626',
+  },
 });
 
 export default CourseDetailsScreen;
-

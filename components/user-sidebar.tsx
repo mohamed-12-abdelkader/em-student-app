@@ -1,75 +1,73 @@
-import { Colors, Fonts } from '@/constants/theme';
-import { useTheme } from '@/contexts/ThemeContext';
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import storage from '@/utils/storage';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
   Animated,
+  FlatList,
   Modal,
-  Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   useWindowDimensions,
-  View,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface SidebarLink {
+  id: string;
   to: string;
   icon: string;
   label: string;
-  iconColor: string;
-  backgroundColor: string;
+  gradient: [string, string];
 }
 
 const studentLinks: SidebarLink[] = [
-  { to: '/profile', icon: 'person', label: 'الملف الشخصي', iconColor: '#1E88E5', backgroundColor: '#E3F2FD' },
-  { to: '/social', icon: 'people', label: 'EM social', iconColor: '#8E24AA', backgroundColor: '#F3E5F5' },
-  { to: '/lectures_taple', icon: 'schedule', label: 'جدول المحاضرات', iconColor: '#F59E0B', backgroundColor: '#FEF3C7' },
-  { to: '/question_bank', icon: 'quiz', label: 'بنك الأسئلة', iconColor: '#10B981', backgroundColor: '#D1FAE5' },
-  { to: '/results', icon: 'assessment', label: 'نتائج الامتحانات', iconColor: '#EF4444', backgroundColor: '#FEE2E2' },
-  { to: '/packages', icon: 'inventory-2', label: 'الباقات', iconColor: '#9333EA', backgroundColor: '#F3E5F5' },
-  { to: '/general-courses', icon: 'menu-book', label: 'كورسات عامة', iconColor: '#1E88E5', backgroundColor: '#E3F2FD' },
-  { to: '/competitions', icon: 'stars', label: 'المسابقات', iconColor: '#F59E0B', backgroundColor: '#FEF3C7' },
-  { to: '/leagues', icon: 'emoji-events', label: 'الدوريات', iconColor: '#F59E0B', backgroundColor: '#FEF3C7' },
-  { to: '/messages', icon: 'chat', label: 'الرسائل', iconColor: '#43A047', backgroundColor: '#E8F5E9' },
+  { id: '1', to: '/profile', icon: 'person', label: 'الملف الشخصي', gradient: ['#4FACFE', '#00F2FE'] },
+  { id: '2', to: '/social', icon: 'public', label: 'مجتمع EM', gradient: ['#F093FB', '#F5576C'] },
+  { id: '3', to: '/lectures_taple', icon: 'schedule', label: 'جدول الحصص', gradient: ['#FA709A', '#FEE140'] },
+  { id: '4', to: '/question_bank', icon: 'quiz', label: 'بنك الأسئلة', gradient: ['#43E97B', '#38F9D7'] },
+  { id: '5', to: '/results', icon: 'assessment', label: 'نتائجي', gradient: ['#FF9A9E', '#FECFEF'] },
+  { id: '6', to: '/packages', icon: 'inventory', label: 'اشتراكاتي', gradient: ['#84FAB0', '#8FD3F4'] },
+  { id: '7', to: '/general-courses', icon: 'menu-book', label: 'كورسات عامة', gradient: ['#A1C4FD', '#C2E9FB'] },
+  { id: '8', to: '/competitions', icon: 'emoji-events', label: 'المسابقات', gradient: ['#FFECD2', '#FCB69F'] }, // Subtle gold
+  { id: '9', to: '/leagues', icon: 'leaderboard', label: 'الدوريات', gradient: ['#ff9a9e', '#fecfef'] },
+  { id: '10', to: '/messages', icon: 'chat', label: 'الرسائل', gradient: ['#667eea', '#764ba2'] },
 ];
 
 interface UserSidebarProps {
   visible: boolean;
   onClose: () => void;
   userName?: string;
+  userAvatar?: string;
 }
 
-export function UserSidebar({ visible, onClose, userName }: UserSidebarProps) {
+export function UserSidebar({ visible, onClose, userName, userAvatar }: UserSidebarProps) {
   const router = useRouter();
-  const { theme } = useTheme();
   const colorScheme = useColorScheme() ?? 'light';
   const colors = Colors[colorScheme as 'light' | 'dark'];
-  const { width } = useWindowDimensions();
-  const drawerWidth = Math.min(width * 0.88, 420);
+  const { width, height } = useWindowDimensions();
+  // User requested exactly 70% width.
+  const drawerWidth = width * 0.70;
   const slideAnim = React.useRef(new Animated.Value(drawerWidth)).current;
-  const initials = React.useMemo(() => {
-    if (!userName) return '؟';
-    const parts = userName.trim().split(' ');
-    return `${parts[0]?.[0] || ''}${parts[parts.length - 1]?.[0] || ''}`.toUpperCase();
-  }, [userName]);
 
   React.useEffect(() => {
     if (visible) {
-      Animated.timing(slideAnim, {
+      Animated.spring(slideAnim, {
         toValue: 0,
-        duration: 300,
         useNativeDriver: true,
+        damping: 25,
+        mass: 0.8,
+        stiffness: 120,
       }).start();
     } else {
       Animated.timing(slideAnim, {
         toValue: drawerWidth,
-        duration: 300,
+        duration: 250,
         useNativeDriver: true,
       }).start();
     }
@@ -87,8 +85,40 @@ export function UserSidebar({ visible, onClose, userName }: UserSidebarProps) {
 
   const handleLinkPress = (route: string) => {
     onClose();
-    router.push(route as any);
+    setTimeout(() => {
+      router.push(route as any);
+    }, 100);
   };
+
+  const renderItem = ({ item, index }: { item: SidebarLink, index: number }) => (
+    <Animated.View style={{
+      transform: [{
+        translateX: slideAnim.interpolate({
+          inputRange: [0, drawerWidth],
+          outputRange: [0, 50 + (index * 20)] // Stagger effect
+        })
+      }]
+    }}>
+      <TouchableOpacity
+        style={[styles.linkCard, { backgroundColor: colors.cardBackground, shadowColor: colorScheme === 'dark' ? '#000' : '#888' }]}
+        onPress={() => handleLinkPress(item.to)}
+        activeOpacity={0.8}
+      >
+        <LinearGradient
+          colors={item.gradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.iconGradient}
+        >
+          <MaterialIcons name={item.icon as any} size={20} color="white" />
+        </LinearGradient>
+
+        <Text style={[styles.linkLabel, { color: colors.text }]}>{item.label}</Text>
+
+        <MaterialIcons name="chevron-left" size={20} color={colors.secondary} style={{ opacity: 0.6 }} />
+      </TouchableOpacity>
+    </Animated.View>
+  );
 
   return (
     <Modal
@@ -97,80 +127,70 @@ export function UserSidebar({ visible, onClose, userName }: UserSidebarProps) {
       animationType="none"
       onRequestClose={onClose}
     >
-      <View style={[styles.overlay, { backgroundColor: colorScheme === 'dark' ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.6)' }]}>
-        <TouchableOpacity
-          style={styles.overlayTouchable}
-          activeOpacity={1}
-          onPress={onClose}
-        />
+      <View style={[styles.overlay, { backgroundColor: colorScheme === 'dark' ? 'rgba(0,0,0,0.85)' : 'rgba(0,0,0,0.4)' }]}>
+        <TouchableOpacity style={styles.overlayTouchable} activeOpacity={1} onPress={onClose} />
+
         <Animated.View style={[
-          styles.sidebar, 
-          { 
-            width: drawerWidth, 
+          styles.sidebar,
+          {
+            width: drawerWidth,
             transform: [{ translateX: slideAnim }],
             backgroundColor: colors.background,
-            shadowColor: colorScheme === 'dark' ? '#000' : '#000',
+            borderTopLeftRadius: 30, // Sheet look
+            borderBottomLeftRadius: 30,
           }
         ]}>
-          <SafeAreaView edges={['top']} style={{ flex: 1 }}>
-            <ScrollView
-              style={styles.linksContainer}
-              contentContainerStyle={styles.linksContent}
-              showsVerticalScrollIndicator={false}
+          {/* Header */}
+          <View style={styles.headerWrapper}>
+            <LinearGradient
+              colors={colorScheme === 'dark' ? ['#1e3a8a', '#1e40af'] : ['#2563EB', '#3B82F6']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.headerGradient}
             >
-              <View style={styles.sectionHeader}>
-                <MaterialIcons name="dashboard" size={18} color={colors.secondary} />
-                <Text style={[styles.sectionLabel, { color: colors.secondary }]}>قائمة الطالب</Text>
-              </View>
-              <View style={[styles.linksGrid, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-              {studentLinks.map((link, index) => (
-                <TouchableOpacity
-                  key={index}
-                  style={[styles.linkItem, { borderBottomColor: colors.cardBorder, backgroundColor: colors.cardBackground }]}
-                  onPress={() => handleLinkPress(link.to)}
-                  activeOpacity={0.7}
-                >
-                  <View style={[
-                    styles.linkIconWrapper, 
-                    { 
-                      backgroundColor: colorScheme === 'dark' 
-                        ? (link.backgroundColor + '40') 
-                        : link.backgroundColor, 
-                      borderColor: link.iconColor + (colorScheme === 'dark' ? '50' : '30') 
-                    }
-                  ]}>
-                    <MaterialIcons name={link.icon as any} size={24} color={link.iconColor} />
-                  </View>
-                  <View style={styles.linkTextContainer}>
-                    <Text style={[styles.linkText, { color: colors.text }]}>{link.label}</Text>
-                  </View>
-                  <View style={[styles.chevronContainer, { backgroundColor: colors.surfaceVariant }]}>
-                    <MaterialIcons name="chevron-left" size={20} color={colors.secondary} />
-                  </View>
-                </TouchableOpacity>
-              ))}
-              </View>
-            </ScrollView>
+              {/* Decorative Circles */}
+              <View style={styles.circle1} />
+              <View style={styles.circle2} />
 
-            <SafeAreaView edges={['bottom']} style={[styles.logoutSection, { borderTopColor: colors.cardBorder, backgroundColor: colors.surface }]}>
-              <TouchableOpacity
-                style={[
-                  styles.logoutLink,
-                  { 
-                    backgroundColor: colorScheme === 'dark' ? '#7F1D1D' : '#FEE2E2',
-                    borderColor: colorScheme === 'dark' ? '#991B1B' : '#FECACA',
-                  }
-                ]}
-                onPress={handleLogout}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.logoutIconWrapper, { backgroundColor: colors.error }]}>
-                  <MaterialIcons name="logout" size={18} color="#FFFFFF" />
+              <SafeAreaView edges={['top']} style={{ flex: 1, justifyContent: 'center' }}>
+                <View style={styles.headerContent}>
+                  <View style={styles.profileRow}>
+                    <View style={styles.avatarBorder}>
+                      <Image source={{ uri: userAvatar || undefined }} style={styles.avatar} contentFit="cover" transition={200} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.greeting}>مرحباً بك 👋</Text>
+                      <Text style={styles.userName} numberOfLines={1}>{userName || 'طالبنا العزيز'}</Text>
+                    </View>
+                  </View>
                 </View>
-                <Text style={[styles.logoutText, { color: colors.error }]}>تسجيل الخروج</Text>
-              </TouchableOpacity>
-            </SafeAreaView>
+              </SafeAreaView>
+            </LinearGradient>
+            <TouchableOpacity style={[styles.closeFab, { backgroundColor: colors.cardBackground }]} onPress={onClose}>
+              <MaterialIcons name="close" size={20} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Content */}
+          <View style={styles.content}>
+            <FlatList
+              data={studentLinks}
+              keyExtractor={item => item.id}
+              renderItem={renderItem}
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              overScrollMode="never"
+            />
+          </View>
+
+          {/* Footer */}
+          <SafeAreaView edges={['bottom']} style={styles.footer}>
+            <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.8}>
+              <Text style={styles.logoutText}>تسجيل الخروج</Text>
+              <MaterialIcons name="logout" size={18} color="white" />
+            </TouchableOpacity>
           </SafeAreaView>
+
         </Animated.View>
       </View>
     </Modal>
@@ -186,198 +206,145 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sidebar: {
-    shadowOffset: { width: -2, height: 0 },
+    flex: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: -5, height: 0 },
     shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 15,
+    shadowRadius: 15,
+    elevation: 25,
+    overflow: 'hidden', // clips the border radius content
   },
-  header: {
-    paddingTop: Platform.select({ ios: 20, default: 16 }),
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    backgroundColor: '#F8FAFF',
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+  headerWrapper: {
+    height: 180,
+    position: 'relative',
   },
-  headerTop: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
+  headerGradient: {
+    flex: 1,
+    paddingHorizontal: 24,
+    justifyContent: 'center',
+    borderBottomLeftRadius: 30, // Curve the header bottom
   },
-  headerTitleContainer: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
+  circle1: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    top: -40,
+    right: -40,
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#1E88E5',
-    fontFamily: Fonts?.arabicBold || undefined,
+  circle2: {
+    position: 'absolute',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    bottom: -20,
+    left: 20,
   },
-  userCard: {
+  headerContent: {
+    zIndex: 1,
+  },
+  profileRow: {
+    flexDirection: 'row', // RTL handled by container
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 16,
-    backgroundColor: '#FFFFFF',
-    padding: 20,
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: '#E2E8F0',
-    shadowColor: '#1E88E5',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 4,
+  },
+  avatarBorder: {
+    padding: 3,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    borderRadius: 35,
   },
   avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    backgroundColor: '#1E88E5',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#1E88E5',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 3,
-    borderColor: '#FFFFFF',
+    width: 70, // Increased from 60
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: '#f0f0f0',
   },
-  avatarText: {
-    color: '#FFFFFF',
-    fontSize: 26,
-    fontWeight: '700',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  userInfo: {
-    flex: 1,
-  },
-  userNameText: {
-    color: '#0F172A',
-    fontSize: 20,
-    fontWeight: '700',
+  greeting: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13,
+    fontWeight: '600',
     textAlign: 'right',
-    fontFamily: Fonts?.arabicBold || undefined,
+    marginBottom: 4,
   },
-  closeButton: {
+  userName: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: 'bold',
+    textAlign: 'right',
+  },
+  closeFab: {
+    position: 'absolute',
+    top: 50,
+    left: 20, // Since RTL, left is visually correct for "back"
     width: 36,
     height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeButtonInner: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  linksContainer: {
-    flex: 1,
-  },
-  linksContent: {
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-  },
-  sectionHeader: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
-  sectionLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  linksGrid: {
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  linkItem: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 18,
-    borderBottomWidth: 1,
-    gap: 14,
-  },
-  linkTextContainer: {
-    flex: 1,
-  },
-  linkText: {
-    fontSize: 16,
-    textAlign: 'right',
-    fontWeight: '500',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  linkIconWrapper: {
-    width: 52,
-    height: 52,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.15,
     shadowRadius: 4,
-    elevation: 2,
+    elevation: 4,
   },
-  chevronContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+  content: {
+    flex: 1,
+    marginTop: 10,
   },
-  logoutSection: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-    borderTopWidth: 1,
+  listContent: {
+    padding: 20,
+    paddingTop: 10,
+    gap: 14,
   },
-  logoutLink: {
+  linkCard: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 8,
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
+    padding: 12,
+    paddingVertical: 14,
+    borderRadius: 16,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
     elevation: 2,
   },
-  logoutIconWrapper: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  iconGradient: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: 14,
   },
-  logoutText: {
-    fontSize: 14,
+  linkLabel: {
+    flex: 1,
+    fontSize: 15,
     fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
     textAlign: 'right',
   },
+  footer: {
+    padding: 24,
+    paddingBottom: 30,
+  },
+  logoutBtn: {
+    backgroundColor: '#EF4444',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    borderRadius: 20,
+    gap: 10,
+    shadowColor: "#EF4444",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  logoutText: {
+    color: 'white',
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
 });
-

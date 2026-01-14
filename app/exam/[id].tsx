@@ -1,22 +1,22 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
-import { StatusBar } from 'expo-status-bar';
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Dimensions,
-  Modal,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Alert,
+    Dimensions,
+    Modal,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from 'react-native';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import * as ImagePicker from 'expo-image-picker';
 
 import { Colors, Fonts } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -311,12 +311,70 @@ export default function LectureExamScreen() {
         const response = await baseUrl.get<ExamDetailsResponse>(
           `api/questions/lecture-exam/${examId}/details`
         );
+        
+        console.log('Exam details response:', response.data);
         const fetchedQuestions = response.data?.questions ?? [];
+        console.log('Fetched questions:', fetchedQuestions);
+        console.log('Questions count:', fetchedQuestions.length);
+        
+        // Format questions to handle image type questions properly
+        const formattedQuestions = fetchedQuestions.map((q: any) => ({
+          id: q.id,
+          text: q.text || q.question_text || q.questionText || null,
+          image: q.image || q.question_image || q.questionImage || null,
+          question_text: q.text || q.question_text || q.questionText || null,
+          question_image: q.image || q.question_image || q.questionImage || null,
+          questionImage: q.image || q.question_image || q.questionImage || null,
+          questionText: q.text || q.question_text || q.questionText || null,
+          type: q.type || (q.image ? 'image' : 'text'),
+          grade: q.grade || 1,
+          choices: Array.isArray(q.choices)
+            ? q.choices.map((c: any) => ({
+                id: c.id,
+                text: c.text || '',
+                is_correct: c.is_correct || false,
+              }))
+            : [],
+          // For image questions, map choices to optionA, optionB, etc.
+          optionA: q.choices && q.choices[0] ? q.choices[0].text : null,
+          optionB: q.choices && q.choices[1] ? q.choices[1].text : null,
+          optionC: q.choices && q.choices[2] ? q.choices[2].text : null,
+          optionD: q.choices && q.choices[3] ? q.choices[3].text : null,
+          option_a: q.choices && q.choices[0] ? q.choices[0].text : null,
+          option_b: q.choices && q.choices[1] ? q.choices[1].text : null,
+          option_c: q.choices && q.choices[2] ? q.choices[2].text : null,
+          option_d: q.choices && q.choices[3] ? q.choices[3].text : null,
+        }));
+        
         // Shuffle for students only
-        setQuestions(shuffleQuestions(fetchedQuestions));
-        setExamTitle(
-          response.data?.title || response.data?.lecture_title || response.data?.exam?.title || 'امتحان المحاضرة'
-        );
+        const shuffledQuestions = shuffleQuestions(formattedQuestions);
+        console.log('Formatted and shuffled questions:', shuffledQuestions);
+        console.log('Formatted questions count:', shuffledQuestions.length);
+        setQuestions(shuffledQuestions);
+        
+        const examTitleText = response.data?.title || response.data?.lecture_title || response.data?.exam?.title || 'امتحان المحاضرة';
+        setExamTitle(examTitleText);
+        
+        // Set exam session info for students
+        if (response.data?.exam) {
+          setExamSession({
+            title: examTitleText,
+            durationMinutes: response.data.exam.duration || null,
+            startedAt: new Date().toISOString(),
+            timeLimitEnabled: !!response.data.exam.duration,
+            timeLimitMinutes: response.data.exam.duration || null,
+          });
+        } else {
+          // Set exam session even if exam data is not in response
+          setExamSession({
+            title: examTitleText,
+            durationMinutes: null,
+            startedAt: new Date().toISOString(),
+            timeLimitEnabled: false,
+            timeLimitMinutes: null,
+          });
+        }
+        
         setStudentAnswers({});
         setCurrentQuestionIndex(0);
         const payload = response.data;
@@ -630,13 +688,14 @@ export default function LectureExamScreen() {
     if (!roleChecked || !examId) return;
     
     if (isStudentUser) {
-      fetchExamForStudent();
+      // For students, first fetch exam details to get questions
+      fetchExamDetails();
     } else if (isTeacher || isAdmin) {
       fetchQuestionsForTeacher();
     } else {
       fetchExamDetails();
     }
-  }, [examId, roleChecked, isStudentUser, isTeacher, isAdmin, fetchExamForStudent, fetchExamDetails, fetchQuestionsForTeacher]);
+  }, [examId, roleChecked, isStudentUser, isTeacher, isAdmin, fetchExamDetails, fetchQuestionsForTeacher]);
 
   const totalQuestions = questions.length;
   const answeredCount = Object.keys(studentAnswers).length;
@@ -1790,58 +1849,82 @@ export default function LectureExamScreen() {
                 </TouchableOpacity>
               )}
             </View>
-            {submitResult.showAnswers && submitResult.wrongQuestions?.length ? (
+            {/* Wrong Questions Review - Similar to ComprehensiveExam */}
+            {submitResult.showAnswers && submitResult.wrongQuestions && submitResult.wrongQuestions.length > 0 && (
               <View style={styles.wrongAnswersCard}>
-                <Text style={styles.wrongAnswersTitle}>مراجعة الأسئلة الخاطئة</Text>
-                {submitResult.wrongQuestions.map((wrong, index) => (
-                  <View key={wrong.questionId} style={styles.wrongAnswerItem}>
-                    <View style={styles.wrongAnswerHeader}>
-                      <View style={styles.wrongAnswerBadge}>
-                        <Text style={styles.wrongAnswerBadgeText}>{index + 1}</Text>
-                      </View>
-                      <Text style={styles.wrongAnswerTitle}>
-                        {wrong.questionText || `سؤال ${index + 1}`}
-                      </Text>
-                    </View>
-                    {wrong.questionImage ? (
-                      <TouchableOpacity
-                        style={styles.questionImageWrapper}
-                        activeOpacity={0.9}
-                        onPress={() => {
-                          if (wrong.questionImage) {
-                            setModalImageUri(wrong.questionImage);
-                            setImageModalVisible(true);
-                          }
-                        }}
-                      >
-                        <Image
-                          source={{ uri: wrong.questionImage }}
-                          style={styles.questionImage}
-                          contentFit="contain"
-                          transition={200}
-                        />
-                        <View style={styles.imageZoomHint}>
-                          <MaterialIcons name="zoom-in" size={20} color="#FFFFFF" />
-                          <Text style={styles.imageZoomHintText}>اضغط للتكبير</Text>
-                        </View>
-                      </TouchableOpacity>
-                    ) : null}
-                    <View style={styles.answerRow}>
-                      <MaterialIcons name="close" size={18} color="#E53935" />
-                      <Text style={styles.wrongAnswerText}>
-                        إجابتك: {wrong.yourChoice?.text || 'لم يتم اختيار إجابة'}
-                      </Text>
-                    </View>
-                    <View style={styles.answerRow}>
-                      <MaterialIcons name="check" size={18} color="#43A047" />
-                      <Text style={styles.correctAnswerText}>
-                        الإجابة الصحيحة: {wrong.correctChoice?.text || 'غير متاحة'}
-                      </Text>
-                    </View>
+                <View style={styles.wrongAnswersHeader}>
+                  <View style={styles.wrongAnswersIconContainer}>
+                    <MaterialIcons name="close" size={24} color="#F59E0B" />
                   </View>
-                ))}
+                  <Text style={styles.wrongAnswersTitle}>الأسئلة الخاطئة</Text>
+                </View>
+                
+                <View style={styles.wrongQuestionsList}>
+                  {submitResult.wrongQuestions.map((wrong, index) => (
+                    <View key={wrong.questionId} style={styles.wrongQuestionCard}>
+                      {/* Question Number Badge */}
+                      <View style={styles.wrongQuestionBadge}>
+                        <Text style={styles.wrongQuestionBadgeText}>{index + 1}</Text>
+                      </View>
+                      
+                      {/* Question Text */}
+                      {wrong.questionText && (
+                        <Text style={styles.wrongQuestionText}>
+                          {wrong.questionText}
+                        </Text>
+                      )}
+                      
+                      {/* Question Image */}
+                      {wrong.questionImage && (
+                        <TouchableOpacity
+                          style={styles.wrongQuestionImageContainer}
+                          activeOpacity={0.9}
+                          onPress={() => {
+                            if (wrong.questionImage) {
+                              setModalImageUri(wrong.questionImage);
+                              setImageModalVisible(true);
+                            }
+                          }}
+                        >
+                          <Image
+                            source={{ uri: wrong.questionImage }}
+                            style={styles.wrongQuestionImage}
+                            contentFit="contain"
+                            transition={200}
+                          />
+                          <View style={styles.imageZoomHint}>
+                            <MaterialIcons name="zoom-in" size={20} color="#FFFFFF" />
+                            <Text style={styles.imageZoomHintText}>اضغط للتكبير</Text>
+                          </View>
+                        </TouchableOpacity>
+                      )}
+                      
+                      {/* Your Answer */}
+                      <View style={styles.answerBoxWrong}>
+                        <View style={styles.answerBoxHeader}>
+                          <MaterialIcons name="close" size={16} color="#DC2626" />
+                          <Text style={styles.answerBoxTitle}>إجابتك:</Text>
+                        </View>
+                        <Text style={styles.answerBoxText}>
+                          {wrong.yourChoice?.text || 'لم تجب'}
+                        </Text>
+                      </View>
+                      
+                      {/* Correct Answer */}
+                      <View style={styles.answerBoxCorrect}>
+                        <View style={styles.answerBoxHeader}>
+                          <MaterialIcons name="check" size={16} color="#16A34A" />
+                          <Text style={styles.answerBoxTitle}>الإجابة الصحيحة:</Text>
+                        </View>
+                        <Text style={styles.answerBoxText}>
+                          {wrong.correctChoice?.text || 'غير متاحة'}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
               </View>
-            ) : null}
+            )}
           </>
         ) : !totalQuestions ? (
           <View style={styles.fullCenter}>
@@ -1889,187 +1972,128 @@ export default function LectureExamScreen() {
               </View>
             </Modal>
 
+            {/* Result Display - Similar to ComprehensiveExam */}
             {submitResult ? (
               <>
-                <View style={styles.resultCard}>
-                  <View style={styles.resultIcon}>
-                    <MaterialIcons name="emoji-events" size={32} color="#FFFFFF" />
-                  </View>
-                  <Text style={styles.resultTitle}>
-                    {submitResult.passed ? 'أحسنت! تم تقييم محاولتك' : 'تم تسجيل محاولتك'}
-                  </Text>
-                  <Text style={styles.resultSubtitle}>
-                    {attemptStatusLabel} • {submitResult.message || 'تابع التفاصيل بالأسفل'}
-                  </Text>
-                  <View style={styles.resultStatsRow}>
-                    <View style={styles.resultStat}>
-                      <Text style={styles.resultStatLabel}>درجتك</Text>
-                      <Text style={styles.resultStatValue}>
-                        {submitResult.totalGrade ?? '--'}
-                        {submitResult.maxGrade ? ` / ${submitResult.maxGrade}` : ''}
+                {/* Main Result Card - Similar to ComprehensiveExam */}
+                <View style={styles.resultMainCard}>
+                  <Text style={styles.resultMainTitle}>نتيجتك النهائية</Text>
+                  
+                  {/* Circular Progress - Similar to ComprehensiveExam */}
+                  <View style={styles.circularProgressContainer}>
+                    <View style={styles.circularProgressWrapper}>
+                      <Text style={styles.circularProgressValue}>
+                        {submitResult?.totalGrade || 0}
+                      </Text>
+                      <Text style={styles.circularProgressMax}>
+                        من {submitResult?.maxGrade || 100}
+                      </Text>
+                      <Text style={styles.circularProgressPercent}>
+                        ({submitResult && submitResult.maxGrade 
+                          ? Math.round((submitResult.totalGrade / submitResult.maxGrade) * 100) 
+                          : 0}%)
                       </Text>
                     </View>
-                    <View style={styles.resultStat}>
-                      <Text style={styles.resultStatLabel}>الحالة</Text>
-                      <Text style={styles.resultStatValue}>{attemptStatusLabel}</Text>
-                    </View>
                   </View>
-                  {releaseInfo ? (
-                    <View style={styles.releaseInfoPill}>
-                      <MaterialIcons name="event-available" size={18} color="#1E88E5" />
-                      <Text style={styles.releaseInfoText}>
-                        سياسة التصحيح: {releasePolicyLabel}
-                        {releaseDateLabel ? ` • ${releaseDateLabel}` : ''}
+                  
+                  <Text style={styles.wrongCountText}>
+                    عدد الأسئلة الخاطئة: {submitResult?.wrongQuestions?.length || 0}
+                  </Text>
+                  
+                  {releaseInfo && (
+                    <Text style={styles.releaseInfoText}>
+                      {releaseInfo.releaseReason === 'immediate' 
+                        ? 'تم إظهار الإجابات فوراً' 
+                        : releaseInfo.releaseReason === 'scheduled_release' 
+                          ? 'تم إظهار الإجابات في الموعد المحدد' 
+                          : 'تم إظهار الإجابات بعد المدة المحددة'}
                     </Text>
-                    </View>
-                  ) : null}
-                  {!submitResult.showAnswers && (
-                    <TouchableOpacity
-                      style={styles.refreshAnswersButton}
-                      onPress={fetchAttemptDetails}
-                      disabled={attemptDetailsLoading}
-                    >
-                      {attemptDetailsLoading ? (
-                        <ActivityIndicator color="#1E88E5" />
-                      ) : (
-                        <>
-                          <MaterialIcons name="refresh" size={20} color="#1E88E5" />
-                          <Text style={styles.refreshAnswersText}>تحقق من توفر التصحيح</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
                   )}
                 </View>
-                {submitResult.showAnswers && submitResult.wrongQuestions?.length ? (
-                  <View style={styles.wrongAnswersCard}>
-                    <Text style={styles.wrongAnswersTitle}>مراجعة الأسئلة الخاطئة</Text>
-                    {submitResult.wrongQuestions.map((wrong, index) => (
-                      <View key={wrong.questionId} style={styles.wrongAnswerItem}>
-                        <View style={styles.wrongAnswerHeader}>
-                          <View style={styles.wrongAnswerBadge}>
-                            <Text style={styles.wrongAnswerBadgeText}>{index + 1}</Text>
-                          </View>
-                          <Text style={styles.wrongAnswerTitle}>{wrong.questionText || 'سؤال'}</Text>
-                        </View>
-                        {wrong.questionImage ? (
-                          <View style={styles.questionImageWrapper}>
-                            <Image
-                              source={{ uri: wrong.questionImage }}
-                              style={styles.questionImage}
-                              contentFit="contain"
-                            />
-                          </View>
-                        ) : null}
-                        <View style={styles.answerRow}>
-                          <MaterialIcons name="close" size={18} color="#E53935" />
-                          <Text style={styles.wrongAnswerText}>
-                            إجابتك: {wrong.yourChoice?.text || 'لم يتم اختيار إجابة'}
-                          </Text>
-                        </View>
-                        <View style={styles.answerRow}>
-                          <MaterialIcons name="check" size={18} color="#43A047" />
-                          <Text style={styles.correctAnswerText}>
-                            الإجابة الصحيحة: {wrong.correctChoice?.text || 'غير متاحة'}
-                          </Text>
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
               </>
-            ) : examSession ? (
+            ) : (examSession || (questions.length > 0 && !submitResult)) ? (
               <>
-                <View style={styles.examSessionCard}>
-                  <Text style={styles.examSessionTitle}>
-                    {examSession.title || 'الامتحان الشامل'}
-                  </Text>
-                  <View style={styles.examSessionBadges}>
-                    <View style={[
-                      styles.examSessionBadge,
-                      remainingSeconds !== null && remainingSeconds < 300 && { backgroundColor: '#FEE2E2', borderColor: '#DC2626' }
+                {/* Timer Card - Similar to ComprehensiveExam */}
+                {examSession && currentAttempt && remainingSeconds !== null && remainingSeconds > 0 && (
+                  <View style={[
+                    styles.timerCard,
+                    remainingSeconds < 300 && { backgroundColor: '#FEE2E2', borderColor: '#DC2626' }
+                  ]}>
+                    <Text style={[
+                      styles.timerLabel,
+                      remainingSeconds < 300 && { color: '#DC2626' }
                     ]}>
-                      <MaterialIcons 
-                        name="timer" 
-                        size={18} 
-                        color={remainingSeconds !== null && remainingSeconds < 300 ? '#DC2626' : '#1E88E5'} 
-                      />
-                      <Text style={[
-                        styles.examSessionBadgeText,
-                        remainingSeconds !== null && remainingSeconds < 300 && { color: '#DC2626', fontWeight: 'bold' }
-                      ]}>
-                        الوقت المتبقي: {formatRemainingTime(remainingSeconds)}
-                      </Text>
-                    </View>
-                    {examSession.durationMinutes && (
-                      <View style={styles.examSessionBadge}>
-                        <MaterialIcons name="schedule" size={16} color="#9333EA" />
-                        <Text style={styles.examSessionBadgeText}>
-                          مدة الامتحان: {examSession.durationMinutes} دقيقة
-                        </Text>
-                      </View>
-                    )}
-                    {examSession.startedAt && (
-                      <Text style={styles.examSessionStartedAt}>
-                        بدأ عند: {new Date(examSession.startedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+                      الوقت المتبقي
+                    </Text>
+                    <Text style={[
+                      styles.timerValue,
+                      remainingSeconds < 300 && { color: '#DC2626', fontWeight: 'bold' }
+                    ]}>
+                      {formatRemainingTime(remainingSeconds)}
+                    </Text>
+                    {remainingSeconds < 300 && (
+                      <Text style={styles.timerWarning}>
+                        ⚠️ الوقت على وشك الانتهاء!
                       </Text>
                     )}
                   </View>
-                </View>
+                )}
                 
+                {/* Progress Card - Similar to ComprehensiveExam */}
                 <View style={styles.progressCard}>
-                  <View style={styles.progressRow}>
-                    <View>
-                      <Text style={styles.progressLabel}>التقدم العام</Text>
-                      <Text style={styles.progressHintSmall}>
-                        أجب على كل الأسئلة لتتمكن من تسليم الامتحان
-                      </Text>
-                    </View>
-                    <View style={styles.timerPill}>
-                      <MaterialIcons name="timer" size={18} color="#075E54" />
-                      <Text style={styles.timerText}>{formatRemainingTime(remainingSeconds)}</Text>
-                    </View>
-                  </View>
-                  <View style={styles.progressValueRow}>
-                    <Text style={styles.progressValue}>
-                      {answeredCount} / {totalQuestions}
+                  <View style={styles.progressHeader}>
+                    <Text style={styles.progressTitle}>
+                      التقدم: {Object.keys(studentAnswers).length} من {questions.length}
+                    </Text>
+                    <Text style={styles.progressQuestionNumber}>
+                      السؤال {currentQuestionIndex + 1}
                     </Text>
                   </View>
                   <View style={styles.progressBarTrack}>
-                    <View style={[styles.progressBarFill, { width: `${answeredProgress * 100}%` }]} />
+                    <View style={[
+                      styles.progressBarFill, 
+                      { width: `${(Object.keys(studentAnswers).length / questions.length) * 100}%` }
+                    ]} />
                   </View>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.paginationRow}
-                  >
-                    {questions.map((question, index) => {
-                      const isAnswered = !!studentAnswers[question.id];
-                      const isActive = index === currentQuestionIndex;
-                      return (
-                        <TouchableOpacity
-                          key={question.id}
-                          style={[
-                            styles.paginationDot,
-                            isActive && styles.paginationDotActive,
-                            isAnswered && !isActive && styles.paginationDotAnswered,
-                          ]}
-                          onPress={() => goToQuestion(index)}
-                        >
-                          <Text
+                  
+                  {/* Pagination - Similar to ComprehensiveExam */}
+                  <View style={styles.paginationContainer}>
+                    <Text style={styles.paginationTitle}>التنقل السريع</Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.paginationRow}
+                    >
+                      {questions.map((question, index) => {
+                        const isAnswered = !!studentAnswers[question.id];
+                        const isCurrent = currentQuestionIndex === index;
+                        return (
+                          <TouchableOpacity
+                            key={question.id}
                             style={[
-                              styles.paginationDotText,
-                              (isActive || isAnswered) && { color: '#FFFFFF' },
+                              styles.paginationButton,
+                              isCurrent && styles.paginationButtonActive,
+                              isAnswered && !isCurrent && styles.paginationButtonAnswered,
                             ]}
+                            onPress={() => goToQuestion(index)}
                           >
-                            {index + 1}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
+                            <Text style={[
+                              styles.paginationButtonText,
+                              (isCurrent || isAnswered) && { color: '#FFFFFF' },
+                            ]}>
+                              {index + 1}
+                            </Text>
+                            {isAnswered && !isCurrent && (
+                              <View style={styles.paginationIndicator} />
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
                 </View>
 
-                {currentQuestion && (
+                {questions.length > 0 && currentQuestion && (
                   <View 
                     ref={questionCardRef}
                     style={styles.questionCard}
@@ -2091,9 +2115,15 @@ export default function LectureExamScreen() {
                       </View>
                       <View style={styles.questionTitleContainer}>
                         <MaterialIcons name="help-outline" size={24} color="#1E88E5" />
-                        <Text style={styles.questionTitle}>
-                          {currentQuestion.questionText || currentQuestion.text || currentQuestion.question_text || 'سؤال صوري'}
-                        </Text>
+                        {(currentQuestion.questionText || currentQuestion.text || currentQuestion.question_text) ? (
+                          <Text style={styles.questionTitle}>
+                            {currentQuestion.questionText || currentQuestion.text || currentQuestion.question_text}
+                          </Text>
+                        ) : (
+                          <Text style={styles.questionTitle}>
+                            سؤال {currentQuestionIndex + 1}
+                          </Text>
+                        )}
                       </View>
                     </View>
                     {(currentQuestion.questionImage || currentQuestion.image || currentQuestion.question_image) && (
@@ -2131,7 +2161,7 @@ export default function LectureExamScreen() {
                           { letter: 'D', arabicLetter: 'د', text: currentQuestion.optionD || currentQuestion.option_d || '' },
                         ].map((option) => {
                           const isSelected = studentAnswers[currentQuestion.id] === option.letter;
-                          const isImageQuestion = currentQuestion.type === 'IMAGE';
+                          const isImageQuestion = currentQuestion.type === 'image' || currentQuestion.type === 'IMAGE' || (!currentQuestion.text && currentQuestion.image);
                           const displayText = isImageQuestion ? option.arabicLetter : option.text;
                           return (
                             <TouchableOpacity
@@ -2186,44 +2216,67 @@ export default function LectureExamScreen() {
                         <Text style={styles.choiceEmptyText}>لا توجد اختيارات متاحة لهذا السؤال.</Text>
                       </View>
                     )}
-                    <View style={styles.navigationRow}>
-                      <TouchableOpacity
-                        style={[styles.navButton, currentQuestionIndex === 0 && styles.navButtonDisabled]}
-                        onPress={() => goToQuestion(currentQuestionIndex - 1)}
-                        disabled={currentQuestionIndex === 0}
-                      >
-                        <MaterialIcons name="chevron-right" size={20} color="#1E88E5" />
-                        <Text style={styles.navButtonText}>السابق</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[
-                          styles.navButton,
-                          currentQuestionIndex === totalQuestions - 1 && styles.navButtonDisabled,
-                        ]}
-                        onPress={() => goToQuestion(currentQuestionIndex + 1)}
-                        disabled={currentQuestionIndex === totalQuestions - 1}
-                      >
-                        <Text style={styles.navButtonText}>التالي</Text>
-                        <MaterialIcons name="chevron-left" size={20} color="#1E88E5" />
-                      </TouchableOpacity>
-                    </View>
                   </View>
                 )}
 
-                <TouchableOpacity
-                  style={[styles.submitButton, (!allAnswered || submitLoading) && styles.submitButtonDisabled]}
-                  onPress={handleSubmitExam}
-                  disabled={!allAnswered || submitLoading}
-                >
-                  {submitLoading ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <MaterialIcons name="check-circle" size={20} color="#FFFFFF" />
-                      <Text style={styles.submitButtonText}>تسليم الامتحان</Text>
-                    </>
+                {/* Navigation Buttons - Similar to ComprehensiveExam */}
+                <View style={styles.navigationContainer}>
+                  <TouchableOpacity
+                    style={[
+                      styles.navButton,
+                      currentQuestionIndex === 0 && styles.navButtonDisabled
+                    ]}
+                    onPress={() => goToQuestion(currentQuestionIndex - 1)}
+                    disabled={currentQuestionIndex === 0}
+                  >
+                    <MaterialIcons name="arrow-back" size={20} color={currentQuestionIndex === 0 ? '#9CA3AF' : '#1E88E5'} />
+                    <Text style={[
+                      styles.navButtonText,
+                      currentQuestionIndex === 0 && { color: '#9CA3AF' }
+                    ]}>
+                      السابق
+                    </Text>
+                  </TouchableOpacity>
+                  
+                  {/* Submit Button - Only shows when all questions answered */}
+                  {Object.keys(studentAnswers).length === questions.length && (
+                    <TouchableOpacity
+                      style={[styles.submitButton, submitLoading && styles.submitButtonDisabled]}
+                      onPress={handleSubmitExam}
+                      disabled={submitLoading}
+                    >
+                      {submitLoading ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <MaterialIcons name="check-circle" size={20} color="#FFFFFF" />
+                          <Text style={styles.submitButtonText}>تسليم الامتحان</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
                   )}
-                </TouchableOpacity>
+                  
+                  <TouchableOpacity
+                    style={[
+                      styles.navButton,
+                      currentQuestionIndex === totalQuestions - 1 && styles.navButtonDisabled,
+                    ]}
+                    onPress={() => goToQuestion(currentQuestionIndex + 1)}
+                    disabled={currentQuestionIndex === totalQuestions - 1}
+                  >
+                    <Text style={[
+                      styles.navButtonText,
+                      currentQuestionIndex === totalQuestions - 1 && { color: '#9CA3AF' }
+                    ]}>
+                      {currentQuestionIndex === totalQuestions - 1 ? 'آخر سؤال' : 'التالي'}
+                    </Text>
+                    <MaterialIcons 
+                      name="arrow-forward" 
+                      size={20} 
+                      color={currentQuestionIndex === totalQuestions - 1 ? '#9CA3AF' : '#1E88E5'} 
+                    />
+                  </TouchableOpacity>
+                </View>
               </>
             ) : (
               <View style={styles.attemptCard}>
@@ -3643,6 +3696,271 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  // New styles for ComprehensiveExam-like UI
+  timerCard: {
+    backgroundColor: '#E3F2FD',
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 2,
+    borderColor: '#1E88E5',
+    alignItems: 'center',
+  },
+  timerLabel: {
+    fontSize: 14,
+    color: '#607D8B',
+    marginBottom: 8,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  timerValue: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#1E88E5',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  timerWarning: {
+    fontSize: 14,
+    color: '#DC2626',
+    fontWeight: 'bold',
+    marginTop: 8,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  progressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  progressTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#1E88E5',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  progressQuestionNumber: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#607D8B',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  paginationContainer: {
+    marginTop: 16,
+  },
+  paginationTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#607D8B',
+    marginBottom: 12,
+    textAlign: 'center',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  paginationButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#CFD8DC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    position: 'relative',
+  },
+  paginationButtonActive: {
+    backgroundColor: '#1E88E5',
+    borderColor: '#1E88E5',
+  },
+  paginationButtonAnswered: {
+    backgroundColor: '#43A047',
+    borderColor: '#43A047',
+  },
+  paginationButtonText: {
+    fontSize: 16,
+    color: '#1E88E5',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  paginationIndicator: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#43A047',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  navigationContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 16,
+    marginBottom: 16,
+    flexWrap: 'wrap',
+  },
+  resultMainCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 24,
+    marginBottom: 16,
+    borderWidth: 2,
+    borderColor: '#C8E6C9',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 4,
+  },
+  resultMainTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#1B5E20',
+    marginBottom: 20,
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  circularProgressContainer: {
+    marginBottom: 20,
+    alignItems: 'center',
+  },
+  circularProgressWrapper: {
+    alignItems: 'center',
+  },
+  circularProgressValue: {
+    fontSize: 48,
+    fontWeight: 'bold',
+    color: '#1B5E20',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  circularProgressMax: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#1B5E20',
+    marginTop: 8,
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  circularProgressPercent: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#43A047',
+    marginTop: 4,
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  wrongCountText: {
+    fontSize: 16,
+    color: '#F59E0B',
+    marginTop: 16,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  releaseInfoText: {
+    fontSize: 14,
+    color: '#1E88E5',
+    marginTop: 12,
+    textAlign: 'center',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  wrongAnswersHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+    gap: 12,
+  },
+  wrongAnswersIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wrongQuestionsList: {
+    gap: 16,
+  },
+  wrongQuestionCard: {
+    backgroundColor: '#FFF7ED',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#FFE0B2',
+    position: 'relative',
+  },
+  wrongQuestionBadge: {
+    position: 'absolute',
+    top: -10,
+    right: -10,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F59E0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wrongQuestionBadgeText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  wrongQuestionText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#F59E0B',
+    marginBottom: 12,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  wrongQuestionImageContainer: {
+    marginTop: 12,
+    marginBottom: 12,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 3,
+    borderColor: '#F59E0B',
+    position: 'relative',
+  },
+  wrongQuestionImage: {
+    width: '100%',
+    height: 300,
+    backgroundColor: '#F5F5F5',
+  },
+  answerBoxWrong: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    marginBottom: 12,
+  },
+  answerBoxCorrect: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#D1FAE5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  answerBoxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  answerBoxTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#DC2626',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  answerBoxText: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#991B1B',
+    backgroundColor: '#FEE2E2',
+    padding: 8,
+    borderRadius: 8,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
   },
 });
 

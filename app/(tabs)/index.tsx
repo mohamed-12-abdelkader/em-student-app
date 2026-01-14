@@ -1,17 +1,18 @@
+import { AdminDashboardSection } from '@/components/admin-dashboard-section';
 import { HeroSection } from '@/components/hero-section';
 import { MyCoursesSection } from '@/components/my-courses-section';
 import { MyTeachersSection } from '@/components/my-teachers-section';
 import { QuickLinksSection } from '@/components/quick-links-section';
 import { StudentPointsCard } from '@/components/student-points-card';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { setScrollProgress } from '@/utils/scroll-progress';
 import storage from '@/utils/storage';
 import { useRouter } from 'expo-router';
-import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import TeacherHomeScreen from '../teacher-home';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -19,9 +20,9 @@ export default function HomeScreen() {
   const colors = Colors[colorScheme as 'light' | 'dark'];
   const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null); // null = checking, false = not logged in, true = logged in
   const [isChecking, setIsChecking] = useState(true);
+  const [userRole, setUserRole] = useState<string | null>(null);
 
-  // Check user status only for UI purposes (not for routing)
-  // Routing is handled in _layout.tsx
+  // Check user status and role
   useEffect(() => {
     const checkUserStatus = async () => {
       try {
@@ -30,9 +31,23 @@ export default function HomeScreen() {
         const hasUser = !!(user && token);
         
         setIsLoggedIn(hasUser);
+        
+        // Check user role
+        if (hasUser && user) {
+          try {
+            const userData = JSON.parse(user);
+            setUserRole(userData?.role || null);
+          } catch {
+            setUserRole(null);
+          }
+        } else {
+          setUserRole(null);
+        }
+        
         setIsChecking(false);
       } catch (error) {
         setIsLoggedIn(false);
+        setUserRole(null);
         setIsChecking(false);
       }
     };
@@ -71,7 +86,13 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
       >
         {!isLoggedIn && <HeroSection />}
-        {isLoggedIn && (
+        {isLoggedIn && userRole === 'admin' && (
+          <AdminDashboardSection />
+        )}
+        {isLoggedIn && userRole === 'teacher' && (
+          < TeacherHomeScreen/>
+        )}
+        {isLoggedIn && userRole !== 'admin' && userRole !== 'teacher' && (
           <>
             <StudentPointsCard />
             <QuickLinksSection />

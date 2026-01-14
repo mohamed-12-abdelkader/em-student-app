@@ -6,22 +6,26 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
-  ScrollView,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Colors, Fonts } from '@/constants/theme';
-import baseUrl from '@/services/api';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import baseUrl from '@/services/api';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+
+const { width } = Dimensions.get('window');
 
 type ReactionType = 'like' | 'love' | 'support' | null;
 
@@ -89,10 +93,6 @@ const getCommentAvatar = (comment: SocialComment) => {
   return comment.user_avatar || comment.author_avatar;
 };
 
-export const options = {
-  headerShown: false,
-};
-
 const formatRelativeDate = (value?: string) => {
   if (!value) return '';
   try {
@@ -100,61 +100,82 @@ const formatRelativeDate = (value?: string) => {
     const diff = Date.now() - date.getTime();
     const minutes = Math.floor(diff / 60000);
     if (minutes < 1) return 'الآن';
-    if (minutes < 60) return `${minutes} دقيقة`;
+    if (minutes < 60) return `${minutes} د`;
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours} ساعة`;
+    if (hours < 24) return `${hours} س`;
     const days = Math.floor(hours / 24);
-    if (days < 7) return `${days} يوم`;
-    return date.toLocaleDateString('ar-EG', { day: '2-digit', month: 'short' });
+    if (days < 7) return `${days} ي`;
+    return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
   } catch {
     return value;
   }
 };
 
-const Avatar = ({ name, uri, size = 48 }: { name?: string; uri?: string; size?: number }) => {
+const Avatar = ({ name, uri, size = 40, colors }: { name?: string; uri?: string; size?: number, colors: any }) => {
   const initials = useMemo(() => {
     if (!name) return '؟';
     const parts = name.trim().split(' ');
-    return `${parts[0]?.[0] || ''}${parts[parts.length - 1]?.[0] || ''}`.toUpperCase();
+    // Handle arabic letters properly if mostly arabic
+    return `${parts[0]?.[0] || ''}`.toUpperCase();
   }, [name]);
 
   return uri ? (
-    <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#E0E7FF' }} />
+    <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceVariant }} />
   ) : (
     <View
       style={{
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: '#E0E7FF',
+        backgroundColor: colors.primary + '20', // Light opacity primary
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <MaterialIcons name="person" size={size * 0.6} color="#1E40AF" />
+      <Text style={{ color: colors.primary, fontWeight: 'bold', fontSize: size * 0.4 }}>{initials}</Text>
     </View>
   );
 };
 
+// --- Modern Reaction Button ---
 const ReactionButton = ({
   label,
-  emoji,
+  icon,
+  iconColor,
   active,
   onPress,
+  count,
+  colors
 }: {
   label: string;
-  emoji: string;
+  icon: any;
+  iconColor: string;
   active: boolean;
   onPress: () => void;
+  count: number;
+  colors: any;
 }) => {
   return (
     <TouchableOpacity
-      style={[styles.reactionButton, active && styles.reactionButtonActive]}
+      style={[
+        styles.reactionButton,
+        {
+          backgroundColor: active ? iconColor + '15' : 'transparent',
+        }
+      ]}
       onPress={onPress}
-      activeOpacity={0.8}
+      activeOpacity={0.7}
     >
-      <Text style={[styles.reactionButtonText, active && styles.reactionButtonTextActive]}>
-        <Text style={{ fontSize: 13 }}>{emoji}</Text> {label}
+      <MaterialCommunityIcons
+        name={active ? icon : `${icon}-outline`}
+        size={20}
+        color={active ? iconColor : colors.secondary}
+      />
+      <Text style={[
+        styles.reactionButtonText,
+        { color: active ? iconColor : colors.secondary }
+      ]}>
+        {count > 0 ? count : label}
       </Text>
     </TouchableOpacity>
   );
@@ -162,9 +183,12 @@ const ReactionButton = ({
 
 export default function SocialScreen() {
   const colorScheme = useColorScheme() ?? 'light';
-  const colors = Colors[colorScheme as 'light' | 'dark'];
+  const colors = Colors[colorScheme];
+  const isDark = colorScheme === 'dark';
+
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [composerText, setComposerText] = useState('');
   const [composerVisibility, setComposerVisibility] = useState<'public' | 'grades' | 'teachers' | 'students'>('public');
   const [composerMedia, setComposerMedia] = useState<{ uri: string; type: string; name: string } | null>(null);
@@ -192,7 +216,6 @@ export default function SocialScreen() {
   }, []);
 
   const fetchPosts = useCallback(async () => {
-    setLoading(true);
     try {
       const { data } = await baseUrl.get('api/social/posts?limit=20');
       setPosts(data?.posts ?? []);
@@ -200,6 +223,7 @@ export default function SocialScreen() {
       console.error('Failed to load posts', error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -208,16 +232,21 @@ export default function SocialScreen() {
     fetchPosts();
   }, [fetchPosts, fetchUser]);
 
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchPosts();
+  }, [fetchPosts]);
+
   const pickMedia = useCallback(async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (permission.status !== 'granted') {
-      return;
-    }
+    if (permission.status !== 'granted') return;
+
     const picker = await ImagePicker.launchImageLibraryAsync({
       allowsMultipleSelection: false,
       mediaTypes: ImagePicker.MediaTypeOptions.All,
       quality: 0.8,
     });
+
     if (!picker.canceled && picker.assets?.length) {
       const asset = picker.assets[0];
       if (asset.uri) {
@@ -235,22 +264,23 @@ export default function SocialScreen() {
     setSubmitting(true);
     try {
       const form = new FormData();
-      if (composerText.trim()) {
-        form.append('content', composerText.trim());
-      }
+      if (composerText.trim()) form.append('content', composerText.trim());
       form.append('visibility', composerVisibility);
+
       if (composerMedia) {
+        // @ts-ignore
         form.append('media', {
           uri: composerMedia.uri,
           name: composerMedia.name,
           type: composerMedia.type,
-        } as unknown as Blob);
+        });
       }
+
       const headers = composerMedia ? { 'Content-Type': 'multipart/form-data' } : undefined;
       const { data } = await baseUrl.post('api/social/posts', form, { headers });
-      const created = data?.post;
-      if (created) {
-        setPosts((prev) => [created, ...prev]);
+
+      if (data?.post) {
+        setPosts((prev) => [data.post, ...prev]);
       } else {
         fetchPosts();
       }
@@ -263,33 +293,30 @@ export default function SocialScreen() {
     }
   }, [composerMedia, composerText, composerVisibility, fetchPosts]);
 
-  const handleReact = useCallback(
-    async (post: SocialPost, reaction: ReactionType) => {
-      try {
-        await baseUrl.post('api/social/reactions', { post_id: post.id, reaction });
-        setPosts((prev) =>
-          prev.map((item) => {
-            if (item.id !== post.id) return item;
-            const counts: Record<string, number> = {
-              likes: item.likes || 0,
-              loves: item.loves || 0,
-              supports: item.supports || 0,
-            };
-            if (item.myReaction && counts[`${item.myReaction}s`]) {
-              counts[`${item.myReaction}s`] = Math.max(0, counts[`${item.myReaction}s`] - 1);
-            }
-            if (reaction && counts[`${reaction}s`] !== undefined) {
-              counts[`${reaction}s`] += 1;
-            }
-            return { ...item, myReaction: reaction, ...counts };
-          })
-        );
-      } catch (error) {
-        console.error('Failed to react', error);
-      }
-    },
-    []
-  );
+  const handleReact = useCallback(async (post: SocialPost, reaction: ReactionType) => {
+    // Optimistic Update
+    setPosts(prev => prev.map(item => {
+      if (item.id !== post.id) return item;
+      const oldReaction = item.myReaction;
+      const counts: any = {
+        likes: item.likes || 0,
+        loves: item.loves || 0,
+        supports: item.supports || 0
+      };
+
+      if (oldReaction) counts[oldReaction + 's']--;
+      if (reaction) counts[reaction + 's']++;
+
+      return { ...item, myReaction: reaction, ...counts };
+    }));
+
+    try {
+      await baseUrl.post('api/social/reactions', { post_id: post.id, reaction });
+    } catch (error) {
+      console.error('Failed to react', error);
+      // Revert on failure could go here
+    }
+  }, []);
 
   const fetchCommentsForPost = useCallback(async (postId: number) => {
     setCommentLoading(true);
@@ -297,37 +324,30 @@ export default function SocialScreen() {
       const { data } = await baseUrl.get(`api/social/posts/${postId}/comments`);
       setComments(buildCommentsTree(data?.comments ?? []));
     } catch (error) {
-      console.error('Failed to load comments', error);
       setComments([]);
     } finally {
       setCommentLoading(false);
     }
   }, []);
 
-  const openComments = useCallback(
-    async (post: SocialPost) => {
-      setCommentsPost(post);
-      setCommentsVisible(true);
-      setCommentText('');
-      setReplyTarget(null);
-      await fetchCommentsForPost(post.id);
-    },
-    [fetchCommentsForPost]
-  );
+  const openComments = useCallback(async (post: SocialPost) => {
+    setCommentsPost(post);
+    setCommentsVisible(true);
+    setCommentText('');
+    setReplyTarget(null);
+    await fetchCommentsForPost(post.id);
+  }, [fetchCommentsForPost]);
 
   const handleSendComment = useCallback(async () => {
     if (!commentText.trim() || !commentsPost) return;
     try {
       const body = { content: commentText.trim(), parent_comment_id: replyTarget?.id ?? null };
       const { data } = await baseUrl.post(`api/social/posts/${commentsPost.id}/comments`, body);
-      const created = data?.comment;
-      if (created) {
+      if (data?.comment) {
         await fetchCommentsForPost(commentsPost.id);
-        setPosts((prev) =>
-          prev.map((item) =>
-            item.id === commentsPost.id ? { ...item, comments_count: (item.comments_count || 0) + 1 } : item
-          )
-        );
+        setPosts(prev => prev.map(item =>
+          item.id === commentsPost.id ? { ...item, comments_count: (item.comments_count || 0) + 1 } : item
+        ));
       }
       setCommentText('');
       setReplyTarget(null);
@@ -341,10 +361,7 @@ export default function SocialScreen() {
     setImageViewerVisible(true);
   }, []);
 
-  const closeImageViewer = useCallback(() => {
-    setImageViewerVisible(false);
-    setSelectedImage(null);
-  }, []);
+  // --- Render Items ---
 
   const renderMedia = (post: SocialPost) => {
     const mediaItems: SocialMediaItem[] =
@@ -353,738 +370,539 @@ export default function SocialScreen() {
         : post.media_url
           ? [{ url: post.media_url, type: post.media_type || 'image' }]
           : []) ?? [];
+
     if (!mediaItems.length) return null;
-    
-    const imageItems = mediaItems.filter((m) => m.type === 'image');
-    const otherItems = mediaItems.filter((m) => m.type !== 'image');
-    
+
+    // Simplified grid logic for stability
+    const images = mediaItems.filter(m => m.type === 'image');
+
     return (
       <View style={styles.mediaContainer}>
-        {imageItems.length === 1 ? (
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={() => openImageViewer(imageItems[0].url)}
-            style={styles.singleImageContainer}
-          >
-            <Image
-              source={{ uri: imageItems[0].url }}
-              style={styles.singleImage}
-              contentFit="cover"
-              transition={200}
-            />
-            <View style={styles.imageOverlay}>
-              <MaterialIcons name="zoom-in" size={24} color="#FFFFFF" />
-            </View>
-          </TouchableOpacity>
-        ) : imageItems.length > 1 ? (
-          <View style={styles.mediaGrid}>
-            {imageItems.slice(0, 4).map((media, index) => {
-              let imageStyle: any = styles.mediaImageFour;
-              if (imageItems.length === 2) {
-                imageStyle = index === 0 ? styles.mediaImageTwoFirst : styles.mediaImageTwoSecond;
-              } else if (imageItems.length === 3) {
-                imageStyle = styles.mediaImageThree;
-              } else if (imageItems.length >= 4) {
-                imageStyle = styles.mediaImageFour;
-              }
-              
-              return (
-                <TouchableOpacity
-                  key={media.id || media.url || index}
-                  activeOpacity={0.9}
-                  onPress={() => openImageViewer(media.url)}
-                  style={[styles.mediaImageWrapper, imageStyle]}
-                >
-                  <Image
-                    source={{ uri: media.url }}
-                    style={styles.mediaImage}
-                    contentFit="cover"
-                    transition={200}
-                  />
-                  {index === 3 && imageItems.length > 4 && (
-                    <View style={styles.moreImagesOverlay}>
-                      <Text style={styles.moreImagesText}>+{imageItems.length - 4}</Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        ) : null}
-        {otherItems.map((media) => {
-          if (media.type === 'video') {
-            return (
-              <View key={media.id || media.url} style={styles.mediaPlaceholder}>
-                <MaterialIcons name="videocam" size={32} color="#0F766E" />
-                <Text style={styles.mediaPlaceholderText}>فيديو مرفق</Text>
-              </View>
-            );
-          }
-          if (media.type === 'file') {
-            return (
-              <TouchableOpacity key={media.id || media.url} style={styles.mediaPlaceholder} onPress={() => {}}>
-                <MaterialIcons name="insert-drive-file" size={32} color="#0F766E" />
-                <Text style={styles.mediaPlaceholderText}>ملف مرفق</Text>
+        {images.length > 0 && (
+          <View style={styles.imageGrid}>
+            {images.slice(0, 4).map((img, i) => (
+              <TouchableOpacity
+                key={i}
+                activeOpacity={0.9}
+                onPress={() => openImageViewer(img.url)}
+                style={[
+                  styles.gridImageContainer,
+                  images.length === 1 ? { width: '100%', height: 250 } :
+                    images.length === 2 ? { width: '48%', height: 200 } :
+                      { width: '48%', height: 150, marginBottom: 4 }
+                ]}
+              >
+                <Image source={{ uri: img.url }} style={{ flex: 1, borderRadius: 12, backgroundColor: colors.surfaceVariant }} contentFit="cover" />
+                {i === 3 && images.length > 4 && (
+                  <View style={styles.moreImagesOverlay}>
+                    <Text style={styles.moreImagesText}>+{images.length - 4}</Text>
+                  </View>
+                )}
               </TouchableOpacity>
-            );
-          }
-          return null;
-        })}
+            ))}
+          </View>
+        )}
+
+        {/* Non-image media placeholders */}
+        {mediaItems.filter(m => m.type !== 'image').map((m, i) => (
+          <View key={i} style={[styles.fileAttachment, { backgroundColor: colors.surfaceVariant }]}>
+            <MaterialIcons name={m.type === 'video' ? 'videocam' : 'insert-drive-file'} size={24} color={colors.primary} />
+            <Text style={[styles.fileText, { color: colors.text }]}>Attached {m.type === 'video' ? 'Video' : 'File'}</Text>
+          </View>
+        ))}
       </View>
     );
   };
 
-  const renderPost = (post: SocialPost) => (
-    <View key={post.id} style={[styles.card, { backgroundColor: colors.cardBackground }, post.myReaction && { borderColor: colors.success, borderWidth: 1 }]}>
-      <View style={styles.postHeader}>
-        <Avatar name={post.author_name} uri={post.author_avatar} size={48} />
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.authorName, { color: colors.text }]}>{post.author_name || 'EM Social'}</Text>
-          <Text style={[styles.postMeta, { color: colors.secondary }]}>{formatRelativeDate(post.created_at)}</Text>
+  const renderPost = useCallback(({ item: post }: { item: SocialPost }) => (
+    <View style={[styles.card, { backgroundColor: colors.cardBackground, marginBottom: 12 }]}>
+      {/* Header */}
+      <View style={styles.cardHeader}>
+        <Avatar name={post.author_name} uri={post.author_avatar} size={42} colors={colors} />
+        <View style={styles.headerInfo}>
+          <View style={styles.headerTopRow}>
+            <Text style={[styles.authorName, { color: colors.text }]}>{post.author_name || 'EM Social'}</Text>
+            {post.visibility && (
+              <View style={[styles.visBadge, { backgroundColor: colors.surfaceVariant }]}>
+                <Text style={[styles.visText, { color: colors.secondary }]}>{post.visibility === 'public' ? 'عام' : post.visibility}</Text>
+              </View>
+            )}
+          </View>
+          <Text style={[styles.timestamp, { color: colors.secondary }]}>{formatRelativeDate(post.created_at)}</Text>
         </View>
-        {post.visibility ? <Text style={[styles.visibilityBadge, { backgroundColor: colors.surfaceVariant, color: colors.primary }]}>{post.visibility}</Text> : null}
+        <TouchableOpacity style={styles.moreBtn}>
+          <MaterialIcons name="more-horiz" size={24} color={colors.secondary} />
+        </TouchableOpacity>
       </View>
-      {post.content ? <Text style={[styles.postText, { color: colors.text }]}>{post.content}</Text> : null}
+
+      {/* Content */}
+      {post.content ? (
+        <Text style={[styles.postContent, { color: colors.text }]}>{post.content}</Text>
+      ) : null}
+
+      {/* Media */}
       {renderMedia(post)}
-      <View style={styles.postStatsRow}>
-        <Text style={styles.postStat}>👍 {post.likes || 0}</Text>
-        <Text style={styles.postStat}>❤️ {post.loves || 0}</Text>
-        <Text style={styles.postStat}>🤝 {post.supports || 0}</Text>
-        <Text style={styles.postStat}>💬 {post.comments_count || 0}</Text>
-      </View>
-      <View style={styles.postActionsRow}>
+
+      {/* Stats Divider */}
+      <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
+
+      {/* Actions */}
+      <View style={styles.actionsRow}>
         <ReactionButton
-          label="أعجبني"
-          emoji="👍"
+          label="إعجاب" width={24}
+          icon="thumb-up" iconColor="#3B82F6"
           active={post.myReaction === 'like'}
+          count={post.likes || 0}
           onPress={() => handleReact(post, post.myReaction === 'like' ? null : 'like')}
+          colors={colors}
         />
         <ReactionButton
           label="أحببته"
-          emoji="❤️"
+          icon="heart" iconColor="#EF4444"
           active={post.myReaction === 'love'}
+          count={post.loves || 0}
           onPress={() => handleReact(post, post.myReaction === 'love' ? null : 'love')}
+          colors={colors}
         />
         <ReactionButton
           label="دعم"
-          emoji="🤝"
+          icon="handshake" iconColor="#F59E0B"
           active={post.myReaction === 'support'}
+          count={post.supports || 0}
           onPress={() => handleReact(post, post.myReaction === 'support' ? null : 'support')}
+          colors={colors}
         />
-        <TouchableOpacity style={styles.commentButton} onPress={() => openComments(post)}>
-          <Text style={styles.commentButtonText}>تعليقات</Text>
+        <TouchableOpacity style={styles.commentAction} onPress={() => openComments(post)}>
+          <MaterialCommunityIcons name="comment-outline" size={20} color={colors.secondary} />
+          <Text style={[styles.actionText, { color: colors.secondary }]}>{post.comments_count || 'تعليق'}</Text>
         </TouchableOpacity>
       </View>
     </View>
-  );
+  ), [colors, handleReact, openComments]);
 
-  const renderComposerMedia = () => {
-    if (!composerMedia) return null;
-    return (
-      <View style={styles.composerMedia}>
-        <Image source={{ uri: composerMedia.uri }} style={styles.composerMediaImage} contentFit="cover" />
-        <TouchableOpacity style={styles.composerMediaRemove} onPress={() => setComposerMedia(null)}>
-          <Text style={{ color: '#fff', fontWeight: 'bold' }}>✕</Text>
+  const ListHeader = useMemo(() => (
+    <View style={[styles.composerCard, { backgroundColor: colors.cardBackground }]}>
+      <View style={styles.composerRow}>
+        <Avatar name={me?.name} uri={me?.avatar} size={40} colors={colors} />
+        <TouchableOpacity
+          style={[styles.composerInputBtn, { backgroundColor: colors.inputBackground }]}
+          activeOpacity={0.8}
+        // Could expand this to a full modal or just focus input
+        >
+          <TextInput
+            placeholder="بم تفكر اليوم؟"
+            placeholderTextColor={colors.secondary}
+            style={[styles.composerInput, { color: colors.text }]}
+            value={composerText}
+            onChangeText={setComposerText}
+            multiline
+          />
         </TouchableOpacity>
       </View>
-    );
-  };
 
-  const renderCommentNodes = (nodes: SocialComment[], depth = 0): React.ReactNode[] => {
-    const list: React.ReactNode[] = [];
-    nodes.forEach((comment) => {
-      const displayName = getCommentDisplayName(comment);
-      const avatar = getCommentAvatar(comment);
-      list.push(
-        <View key={`${comment.id}-${depth}`} style={[styles.commentThreadCard, depth ? { marginRight: depth * 16 } : null]}>
-          <View style={styles.commentHeaderRow}>
-            <Avatar name={displayName} uri={avatar} size={36} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.commentAuthor}>{displayName}</Text>
-              <Text style={styles.commentDate}>{formatRelativeDate(comment.created_at)}</Text>
-            </View>
-            <TouchableOpacity style={styles.replyLink} onPress={() => setReplyTarget(comment)}>
-              <Text style={styles.replyLinkText}>رد</Text>
-            </TouchableOpacity>
-          </View>
-          {comment.content ? <Text style={styles.commentContent}>{comment.content}</Text> : null}
-        </View>
-      );
-      if (comment.replies?.length) {
-        list.push(...renderCommentNodes(comment.replies, depth + 1));
-      }
-    });
-    return list;
-  };
-
-  return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.container}>
-       
-          <View style={[styles.card, { backgroundColor: colors.cardBackground }]}>
-            <View style={styles.postHeader}>
-              <Avatar name={me?.name} uri={me?.avatar} size={52} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.authorName, { color: colors.text }]}>{me?.name || 'طالب الأكاديمية'}</Text>
-                <Text style={[styles.postMeta, { color: colors.secondary }]}>
-                  {composerVisibility === 'public'
-                    ? 'عام لكل الطلاب'
-                    : composerVisibility === 'grades'
-                      ? 'متاح للصفوف'
-                      : composerVisibility === 'teachers'
-                        ? 'مرئي للمعلمين'
-                        : 'مرئي للطلاب'}
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.visibilitySelector, { backgroundColor: colors.surfaceVariant }]}
-                onPress={() => {
-                  const options: Record<typeof composerVisibility, typeof composerVisibility> = {
-                    public: 'grades',
-                    grades: 'teachers',
-                    teachers: 'students',
-                    students: 'public',
-                  };
-                  setComposerVisibility(options[composerVisibility]);
-                }}
-              >
-                <Text style={[styles.visibilityText, { color: colors.primary }]}>{composerVisibility}</Text>
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.inputBackground, color: colors.text }]}
-              placeholder="اكتب منشوراً يشبه فيس بوك..."
-              placeholderTextColor={colors.secondary}
-              multiline
-              value={composerText}
-              onChangeText={setComposerText}
-            />
-            {renderComposerMedia()}
-            <View style={styles.composerActions}>
-              <TouchableOpacity style={[styles.attachButton, { backgroundColor: colors.surfaceVariant }]} onPress={pickMedia}>
-                <Text style={[styles.attachButtonText, { color: colors.primary }]}>📎 صورة / فيديو</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.publishButton, { backgroundColor: colors.primary }, submitting && { opacity: 0.6 }]}
-                disabled={submitting}
-                onPress={handleCreatePost}
-              >
-                {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.publishText}>نشر</Text>}
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {loading ? (
-            <View style={styles.stateWrapper}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={[styles.stateText, { color: colors.secondary }]}>جارٍ تحميل آخر المنشورات...</Text>
-            </View>
-          ) : posts.length === 0 ? (
-            <View style={styles.stateWrapper}>
-              <Text style={[styles.stateText, { color: colors.secondary }]}>لا توجد منشورات بعد، كن أول من يشارك 😍</Text>
-            </View>
-          ) : (
-            posts.map(renderPost)
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
-
-      <Modal animationType="slide" visible={commentsVisible} onRequestClose={() => setCommentsVisible(false)}>
-        <SafeAreaView style={styles.modalSafe}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity onPress={() => setCommentsVisible(false)}>
-              <Text style={styles.modalBack}>إغلاق</Text>
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>التعليقات</Text>
-            <View style={{ width: 60 }} />
-          </View>
-          <View style={{ flex: 1 }}>
-            {commentLoading ? (
-              <View style={styles.stateWrapper}>
-                <ActivityIndicator size="large" color="#1E88E5" />
-              </View>
-            ) : (
-              <ScrollView contentContainerStyle={styles.commentsContainer}>
-                {comments.length ? renderCommentNodes(comments) : <Text style={styles.stateText}>كن أول من يعلق ❤️</Text>}
-              </ScrollView>
-            )}
-          </View>
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            {replyTarget ? (
-              <View style={styles.replyBanner}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.replyBannerLabel}>الرد على {getCommentDisplayName(replyTarget)}</Text>
-                  <Text style={styles.replyBannerText} numberOfLines={1}>
-                    {replyTarget.content || ''}
-                  </Text>
-                </View>
-                <TouchableOpacity onPress={() => setReplyTarget(null)}>
-                  <Text style={styles.replyBannerCancel}>إلغاء</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-            <View style={styles.commentComposer}>
-              <TextInput
-                style={styles.commentInput}
-                placeholder="اكتب تعليقك..."
-                placeholderTextColor="#94A3B8"
-                value={commentText}
-                onChangeText={setCommentText}
-                multiline
-              />
-              <TouchableOpacity
-                style={[styles.commentSend, !commentText.trim() && { opacity: 0.5 }]}
-                disabled={!commentText.trim()}
-                onPress={handleSendComment}
-              >
-                <Text style={styles.commentSendText}>إرسال</Text>
-              </TouchableOpacity>
-            </View>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      </Modal>
-
-      <Modal
-        visible={imageViewerVisible}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={closeImageViewer}
-      >
-        <View style={styles.imageViewerContainer}>
-          <TouchableOpacity
-            style={styles.imageViewerBackdrop}
-            activeOpacity={1}
-            onPress={closeImageViewer}
-          >
-            <View style={styles.imageViewerHeader}>
-              <TouchableOpacity onPress={closeImageViewer} style={styles.imageViewerCloseButton}>
-                <MaterialIcons name="close" size={28} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.imageViewerContent}>
-              {selectedImage && (
-                <Image
-                  source={{ uri: selectedImage }}
-                  style={styles.imageViewerImage}
-                  contentFit="contain"
-                  transition={300}
-                />
-              )}
-            </View>
+      {composerMedia && (
+        <View style={styles.previewContainer}>
+          <Image source={{ uri: composerMedia.uri }} style={styles.previewImage} contentFit="cover" />
+          <TouchableOpacity style={styles.removeMediaBtn} onPress={() => setComposerMedia(null)}>
+            <MaterialIcons name="close" size={16} color="white" />
           </TouchableOpacity>
         </View>
+      )}
+
+      <View style={[styles.divider, { backgroundColor: colors.cardBorder, marginVertical: 12 }]} />
+
+      <View style={styles.composerActions}>
+        <TouchableOpacity
+          style={[styles.actionChip, { backgroundColor: colors.surfaceVariant }]}
+          onPress={pickMedia}
+        >
+          <MaterialIcons name="photo-library" size={20} color="#4ADE80" />
+          <Text style={[styles.chipText, { color: colors.text }]}>صورة/فيديو</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.actionChip, { backgroundColor: colors.surfaceVariant }]}
+          onPress={() => {
+            const maps: any = { public: 'grades', grades: 'teachers', teachers: 'students', students: 'public' };
+            setComposerVisibility(maps[composerVisibility]);
+          }}
+        >
+          <MaterialIcons name="public" size={18} color={colors.primary} />
+          <Text style={[styles.chipText, { color: colors.text }]}>
+            {composerVisibility === 'public' ? 'الكل' : composerVisibility}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.postButton, { backgroundColor: (!composerText && !composerMedia) ? colors.cardBorder : colors.primary }]}
+          disabled={(!composerText && !composerMedia) || submitting}
+          onPress={handleCreatePost}
+        >
+          {submitting ? <ActivityIndicator color="white" size="small" /> : <Text style={styles.postButtonText}>نشر</Text>}
+        </TouchableOpacity>
+      </View>
+    </View>
+  ), [colors, composerText, composerMedia, me, composerVisibility, submitting, handleCreatePost, pickMedia]);
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <FlatList
+          data={posts}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={renderPost as any}
+          ListHeaderComponent={ListHeader}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />
+          }
+          ListEmptyComponent={
+            !loading ? (
+              <View style={styles.emptyState}>
+                <MaterialCommunityIcons name="post-outline" size={48} color={colors.secondary} />
+                <Text style={[styles.emptyText, { color: colors.secondary }]}>لا توجد منشورات حتى الآن</Text>
+              </View>
+            ) : null
+          }
+          ListFooterComponent={loading && !refreshing ? <ActivityIndicator style={{ padding: 20 }} color={colors.primary} /> : null}
+        />
+      </KeyboardAvoidingView>
+
+      {/* --- Comments Modal (Simplified) --- */}
+      <Modal animationType="slide" visible={commentsVisible} onRequestClose={() => setCommentsVisible(false)} presentationStyle="pageSheet">
+        <View style={[styles.modalContainer, { backgroundColor: colors.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: colors.cardBorder }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>التعليقات</Text>
+            <TouchableOpacity onPress={() => setCommentsVisible(false)} style={styles.closeBtn}>
+              <MaterialIcons name="close" size={24} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          {commentLoading ? (
+            <ActivityIndicator style={{ marginTop: 20 }} color={colors.primary} />
+          ) : (
+            <FlatList
+              data={comments}
+              keyExtractor={(item) => item.id.toString()}
+              contentContainerStyle={{ padding: 16 }}
+              renderItem={({ item }) => (
+                <View style={[styles.commentCard, { backgroundColor: colors.surfaceVariant }]}>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <Avatar name={getCommentDisplayName(item)} uri={getCommentAvatar(item)} size={32} colors={colors} />
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <Text style={[styles.commentUser, { color: colors.text }]}>{getCommentDisplayName(item)}</Text>
+                        <Text style={[styles.commentTime, { color: colors.secondary }]}>{formatRelativeDate(item.created_at)}</Text>
+                      </View>
+                      <Text style={[styles.commentBody, { color: colors.text }]}>{item.content}</Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            />
+          )}
+
+          <View style={[styles.commentInputArea, { backgroundColor: colors.cardBackground, borderTopColor: colors.cardBorder }]}>
+            <TextInput
+              placeholder="اكتب تعليقاً..."
+              placeholderTextColor={colors.secondary}
+              style={[styles.modalInput, { backgroundColor: colors.inputBackground, color: colors.text }]}
+              value={commentText}
+              onChangeText={setCommentText}
+            />
+            <TouchableOpacity onPress={handleSendComment} disabled={!commentText.trim()}>
+              <MaterialIcons name="send" size={24} color={commentText.trim() ? colors.primary : colors.secondary} />
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
+
+      {/* Image Viewer */}
+      <Modal visible={imageViewerVisible} transparent={true} onRequestClose={() => setImageViewerVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'black', justifyContent: 'center' }}>
+          <TouchableOpacity style={styles.viewerClose} onPress={() => setImageViewerVisible(false)}>
+            <MaterialIcons name="close" size={30} color="white" />
+          </TouchableOpacity>
+          {selectedImage && (
+            <Image source={{ uri: selectedImage }} style={{ width: '100%', height: '80%' }} contentFit="contain" />
+          )}
+        </View>
+      </Modal>
+
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  container: {
     flex: 1,
   },
-  container: {
-    padding: 20,
-    gap: 16,
-    paddingBottom: 80,
+  listContent: {
+    padding: 16,
+    paddingBottom: 40,
   },
-  pageTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#0F172A',
-    textAlign: 'right',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  pageSubtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    textAlign: 'right',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  card: {
-    borderRadius: 24,
-    padding: 18,
+  // Composer
+  composerCard: {
+    padding: 16,
+    borderRadius: 16,
+    marginBottom: 16,
+    elevation: 2,
     shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 20,
-    elevation: 5,
-    gap: 14,
-    marginBottom: 4,
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
   },
-  postHeader: {
+  composerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  authorName: {
-    fontSize: 16,
-    fontWeight: '700',
-    textAlign: 'right',
-    fontFamily: Fonts?.arabicBold || undefined,
+  composerInputBtn: {
+    flex: 1,
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 10, // slightly taller
   },
-  postMeta: {
-    fontSize: 12,
+  composerInput: {
+    fontSize: 15,
+    fontWeight: '400',
     textAlign: 'right',
   },
-  visibilityBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    fontSize: 12,
+  previewContainer: {
+    marginTop: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+    height: 150,
+    position: 'relative',
   },
-  input: {
-    minHeight: 100,
-    borderRadius: 20,
-    padding: 14,
-    textAlign: 'right',
-    lineHeight: 20,
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  removeMediaBtn: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: 12,
+    padding: 4,
   },
   composerActions: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  attachButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-  },
-  attachButtonText: {
-    fontWeight: '600',
-  },
-  publishButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-  },
-  publishText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  composerMedia: {
-    marginTop: 8,
-    borderRadius: 20,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  composerMediaImage: {
-    width: '100%',
-    height: 180,
-  },
-  composerMediaRemove: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    padding: 6,
-    borderRadius: 999,
-  },
-  mediaContainer: {
-    marginTop: 12,
-  },
-  singleImageContainer: {
-    width: '100%',
-    borderRadius: 20,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  singleImage: {
-    width: '100%',
-    minHeight: 250,
-    maxHeight: 400,
-    borderRadius: 20,
-  },
-  imageOverlay: {
-    position: 'absolute',
-    bottom: 12,
-    right: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    borderRadius: 20,
-    padding: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  mediaGrid: {
+  actionChip: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  mediaImageWrapper: {
-    position: 'relative',
-    borderRadius: 16,
-    overflow: 'hidden',
-  },
-  mediaImage: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 16,
-  },
-  mediaImageTwoFirst: {
-    width: '48%',
-    height: 220,
-  },
-  mediaImageTwoSecond: {
-    width: '48%',
-    height: 220,
-  },
-  mediaImageThree: {
-    width: '32%',
-    height: 180,
-  },
-  mediaImageFour: {
-    width: '48%',
-    height: 180,
-  },
-  moreImagesOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    gap: 6,
   },
-  moreImagesText: {
-    color: '#FFFFFF',
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  mediaPlaceholder: {
-    width: '48%',
-    height: 160,
-    borderRadius: 18,
-    backgroundColor: '#E0F2F1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-  mediaPlaceholderText: {
-    color: '#0F766E',
+  chipText: {
+    fontSize: 13,
     fontWeight: '600',
-    fontSize: 12,
   },
-  postText: {
+  postButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 20,
+    minWidth: 70,
+    alignItems: 'center',
+  },
+  postButtonText: {
+    color: 'white',
+    fontWeight: 'bold',
+  },
+
+  // Post Card
+  card: {
+    borderRadius: 16,
+    padding: 16,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    justifyContent: 'flex-end', // Right align title
+  },
+  authorName: {
     fontSize: 15,
-    lineHeight: 22,
+    fontWeight: '700',
     textAlign: 'right',
   },
-  postStatsRow: {
-    flexDirection: 'row-reverse',
-    gap: 12,
-    marginTop: 6,
+  visBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
   },
-  postStat: {
+  visText: {
+    fontSize: 10,
+  },
+  timestamp: {
     fontSize: 12,
-    color: '#94A3B8',
+    textAlign: 'right',
   },
-  postActionsRow: {
+  moreBtn: {
+    padding: 4,
+  },
+  postContent: {
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 12,
+    textAlign: 'right',
+  },
+  mediaContainer: {
+    marginBottom: 12,
+  },
+  imageGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 8,
+    justifyContent: 'space-between',
+  },
+  gridImageContainer: {
+    overflow: 'hidden',
+  },
+  moreImagesOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  moreImagesText: {
+    color: 'white',
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  fileAttachment: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 6,
+    gap: 10,
+  },
+  fileText: {
+    fontWeight: '600',
+  },
+  divider: {
+    height: 1,
+    width: '100%',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 12,
   },
   reactionButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: '#F8FAFC',
-  },
-  reactionButtonActive: {
-    backgroundColor: '#DCFCE7',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    gap: 6,
   },
   reactionButtonText: {
-    color: '#475569',
+    fontSize: 13,
     fontWeight: '600',
   },
-  reactionButtonTextActive: {
-    color: '#065F46',
-  },
-  commentButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: '#EEF2FF',
-  },
-  commentButtonText: {
-    color: '#1D4ED8',
-    fontWeight: '700',
-  },
-  stateWrapper: {
-    paddingVertical: 60,
+  commentAction: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-  },
-  stateText: {
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  visibilitySelector: {
+    gap: 6,
     paddingVertical: 6,
-    paddingHorizontal: 14,
-    borderRadius: 999,
+    paddingHorizontal: 10,
   },
-  visibilityText: {
-    fontWeight: '600',
+  actionText: {
+    fontSize: 13,
   },
-  modalSafe: {
+
+  // Empty State
+  emptyState: {
+    alignItems: 'center',
+    marginTop: 50,
+    gap: 10,
+  },
+  emptyText: {
+    fontSize: 16,
+  },
+
+  // Modal
+  modalContainer: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   modalHeader: {
     flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  modalBack: {
-    color: '#1E88E5',
-    fontWeight: '600',
+    position: 'relative',
   },
   modalTitle: {
     fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+    fontWeight: 'bold',
   },
-  commentsContainer: {
-    padding: 16,
-    gap: 12,
+  closeBtn: {
+    position: 'absolute',
+    right: 16,
   },
-  commentThreadCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+  commentCard: {
+    borderRadius: 12,
     padding: 12,
-    marginBottom: 8,
+    marginBottom: 12,
   },
-  commentHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  commentAuthor: {
-    fontWeight: '700',
-    color: '#0F172A',
+  commentUser: {
+    fontWeight: 'bold',
     fontSize: 13,
+    textAlign: 'right',
   },
-  commentDate: {
-    color: '#94A3B8',
+  commentTime: {
     fontSize: 11,
   },
-  commentContent: {
-    color: '#1F2937',
+  commentBody: {
+    fontSize: 14,
+    marginTop: 4,
+    textAlign: 'right',
     lineHeight: 20,
-    textAlign: 'right',
-    marginTop: 8,
-    fontSize: 13,
   },
-  replyLink: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: '#EEF2FF',
-  },
-  replyLinkText: {
-    color: '#1E3A8A',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  commentComposer: {
+  commentInputArea: {
     flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    gap: 8,
-    borderTopWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-  },
-  commentInput: {
-    flex: 1,
-    borderRadius: 18,
-    backgroundColor: '#F8FAFC',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    textAlign: 'right',
-  },
-  commentSend: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    backgroundColor: '#1E88E5',
-  },
-  commentSendText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  replyBanner: {
-    flexDirection: 'row',
+    padding: 16,
     alignItems: 'center',
     gap: 10,
-    marginHorizontal: 16,
-    marginBottom: 6,
-    padding: 10,
-    borderRadius: 16,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderTopWidth: 1,
   },
-  replyBannerLabel: {
-    color: '#047857',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  replyBannerText: {
-    color: '#065F46',
-    fontSize: 12,
-  },
-  replyBannerCancel: {
-    color: '#DC2626',
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  imageViewerContainer: {
+  modalInput: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    textAlign: 'right',
+    maxHeight: 100,
   },
-  imageViewerBackdrop: {
-    flex: 1,
-  },
-  imageViewerHeader: {
-    paddingTop: Platform.OS === 'ios' ? 50 : 20,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  imageViewerCloseButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  imageViewerContent: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 10,
-  },
-  imageViewerImage: {
-    width: Dimensions.get('window').width - 20,
-    height: Dimensions.get('window').height * 0.8,
-    maxWidth: '100%',
+
+  // Viewer
+  viewerClose: {
+    position: 'absolute',
+    top: 50,
+    right: 20,
+    zIndex: 10,
   },
 });

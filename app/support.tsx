@@ -1,115 +1,244 @@
-import storage from '@/utils/storage';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Dimensions,
-  FlatList,
-  ImageBackground,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
+    Alert,
+    Animated,
+    Dimensions,
+    FlatList,
+    Image,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Socket } from 'socket.io-client';
 
 import { Colors, Fonts } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import baseUrl from '@/services/api';
-import { connectSocket, getSocket } from '@/services/socket';
+import { connectSocket } from '@/services/socket';
+import {
+    getChatMessages,
+    getFAQs,
+    getSupportChat,
+    sendMediaMessage,
+    sendTextMessage,
+    type FAQ,
+    type SupportChat,
+    type SupportMessage
+} from '@/services/support-api';
+import storage from '@/utils/storage';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const WHATSAPP_BACKGROUND = {
-  uri: 'https://res.cloudinary.com/dz0b4712v/image/upload/v1720233000/whatsapp_bg_pattern_x8l5b0.png',
+const isSmallScreen = SCREEN_WIDTH < 375;
+
+// Typing Dots Animation Component
+const TypingDots = ({ colors }: { colors: any }) => {
+  const dot1Anim = React.useRef(new Animated.Value(0.3)).current;
+  const dot2Anim = React.useRef(new Animated.Value(0.3)).current;
+  const dot3Anim = React.useRef(new Animated.Value(0.3)).current;
+
+  React.useEffect(() => {
+    const animate = (anim: Animated.Value, delay: number) => {
+      return Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(anim, {
+            toValue: 0.3,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+    };
+
+    const anim1 = animate(dot1Anim, 0);
+    const anim2 = animate(dot2Anim, 200);
+    const anim3 = animate(dot3Anim, 400);
+
+    anim1.start();
+    anim2.start();
+    anim3.start();
+
+    return () => {
+      anim1.stop();
+      anim2.stop();
+      anim3.stop();
+    };
+  }, []);
+
+  return (
+    <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+      <Animated.View
+        style={[
+          {
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: colors.secondary,
+            opacity: dot1Anim,
+          },
+        ]}
+      />
+      <Animated.View
+        style={[
+          {
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: colors.secondary,
+            opacity: dot2Anim,
+          },
+        ]}
+      />
+      <Animated.View
+        style={[
+          {
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: colors.secondary,
+            opacity: dot3Anim,
+          },
+        ]}
+      />
+    </View>
+  );
 };
 
-type Chat = {
-  id: number;
-  student_id: number;
-  admin_id: number | null;
-  status: 'open' | 'pending_admin' | 'resolved' | 'closed';
-  needs_human_support: boolean;
-  last_message_at: string | null;
-  created_at: string;
-  updated_at: string;
-};
+// Skeleton Loader Component
+const MessageSkeleton = ({ isMine, colors, colorScheme }: { isMine: boolean; colors: any; colorScheme: string }) => {
+  const shimmerAnim = React.useRef(new Animated.Value(0)).current;
 
-type Message = {
-  id: number;
-  chat_id: number;
-  sender_type: 'student' | 'ai' | 'admin';
-  sender_id: number | null;
-  message_type: 'text';
-  text: string;
-  media_url: string | null;
-  media_type: string | null;
-  media_name: string | null;
-  media_size: number | null;
-  duration: number | null;
-  knowledge_base_id: number | null;
-  delivered_at: string | null;
-  read_at: string | null;
-  created_at: string;
-  sender_name: string;
-};
+  React.useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(shimmerAnim, {
+          toValue: 0,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+  }, []);
 
-const formatTime = (value?: string) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString('ar-EG', {
-    hour: 'numeric',
-    minute: '2-digit',
+  const opacity = shimmerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.3, 0.7],
   });
+
+  return (
+    <View style={[styles.messageRow, isMine ? styles.messageRowMine : styles.messageRowOther]}>
+      <View
+        style={[
+          styles.bubble,
+          {
+            backgroundColor: isMine
+              ? (colorScheme === 'dark' ? '#1E3A2E' : '#DCF8C6')
+              : (colorScheme === 'dark' ? colors.cardBackground : '#FFFFFF'),
+            maxWidth: '75%',
+          },
+        ]}
+      >
+        <Animated.View
+          style={[
+            styles.skeletonLine,
+            {
+              backgroundColor: colors.surfaceVariant,
+              width: '80%',
+              height: 14,
+              marginBottom: 6,
+              borderRadius: 8,
+              opacity,
+            },
+          ]}
+        />
+        <Animated.View
+          style={[
+            styles.skeletonLine,
+            {
+              backgroundColor: colors.surfaceVariant,
+              width: '60%',
+              height: 14,
+              marginBottom: 8,
+              borderRadius: 8,
+              opacity,
+            },
+          ]}
+        />
+        <View style={styles.messageFooter}>
+          <Animated.View
+            style={[
+              styles.skeletonLine,
+              {
+                backgroundColor: colors.surfaceVariant,
+                width: 50,
+                height: 10,
+                borderRadius: 4,
+                opacity,
+              },
+            ]}
+          />
+        </View>
+      </View>
+    </View>
+  );
 };
 
-const formatDate = (value?: string) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  if (date.toDateString() === today.toDateString()) {
-    return 'اليوم';
-  } else if (date.toDateString() === yesterday.toDateString()) {
-    return 'أمس';
-  } else {
-    return date.toLocaleDateString('ar-EG', {
-      day: 'numeric',
-      month: 'long',
-    });
-  }
-};
-
-export default function SupportScreen() {
+export default function SupportChatScreen() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'light'];
-  const [chat, setChat] = useState<Chat | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [messageText, setMessageText] = useState('');
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
+  const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  const [chat, setChat] = useState<SupportChat | null>(null);
+  const [messages, setMessages] = useState<SupportMessage[]>([]);
+  const [faqs, setFaqs] = useState<FAQ[]>([]);
+  const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [socket, setSocket] = useState<Socket | null>(null);
-  const [isConnected, setIsConnected] = useState(false);
-  const flatListRef = useRef<FlatList>(null);
-  const messagesEndRef = useRef<View>(null);
+  const [isTyping, setIsTyping] = useState(false);
+  const [typingUser, setTypingUser] = useState<string | null>(null);
+  const [botTyping, setBotTyping] = useState(false);
+  const [showFAQs, setShowFAQs] = useState(false);
+  const [adminViewing, setAdminViewing] = useState(false);
+  const [botInfoCollapsed, setBotInfoCollapsed] = useState(true);
+
+  const messagesEndRef = useRef<FlatList>(null);
+  const receivedIdsRef = useRef<Set<number>>(new Set());
+  const typingTimeoutRef = useRef<number | null>(null);
+  const socketRef = useRef<Socket | null>(null);
   const chatIdRef = useRef<number | null>(null);
 
-  // Initialize chat and socket
+  // Keep chat ID ref in sync
+  useEffect(() => {
+    chatIdRef.current = chat?.id || null;
+  }, [chat?.id]);
+
+  // Initialize socket connection
   useEffect(() => {
     let mounted = true;
 
-    const initialize = async () => {
+    const initSocket = async () => {
       try {
         const token = await storage.getItem('token');
         if (!token) {
@@ -117,363 +246,741 @@ export default function SupportScreen() {
           return;
         }
 
-        // Get or create chat
-        const chatResponse = await baseUrl.get('/api/chatbot/chat');
-        if (!mounted) return;
-
-        const chatData = chatResponse.data?.chat;
-        if (chatData) {
-          setChat(chatData);
-          chatIdRef.current = chatData.id;
-          await loadMessages(chatData.id);
-        }
-
-        // Connect socket
         const cleanToken = token.trim().replace(/^["']|["']$/g, '');
-        const socketInstance = connectSocket(cleanToken);
-        setSocket(socketInstance);
+        const connectedSocket = connectSocket(cleanToken);
+        socketRef.current = connectedSocket;
+        setSocket(connectedSocket);
 
-        socketInstance.on('connect', () => {
-          setIsConnected(true);
-          if (chatData) {
-            socketInstance.emit('chatbot:join-chat', chatData.id);
+        // Socket event listeners
+        connectedSocket.on('support:chat-connected', (data: { chat_id: number }) => {
+          if (!mounted) return;
+          loadMessages(data.chat_id);
+        });
+
+        connectedSocket.on('message:ready', (data: { chat_id: number }) => {
+          if (!mounted) return;
+          if (chatIdRef.current === data.chat_id) {
+            loadMessages(data.chat_id);
           }
         });
 
-        socketInstance.on('disconnect', () => {
-          setIsConnected(false);
-        });
-
-        // Listen for new messages
-        socketInstance.on('chatbot:new-message', (data: any) => {
+        connectedSocket.on('support:new-message', (message: SupportMessage) => {
           if (!mounted) return;
-          const newMessage = data?.message;
-          if (newMessage && newMessage.chat_id === chatData?.id) {
-            setMessages((prev) => {
-              // Check if message already exists
-              if (prev.some((m) => m.id === newMessage.id)) {
-                return prev;
+          if (!message || !message.id) {
+            console.error('Invalid message received:', message);
+            return;
+          }
+          if (message.chat_id !== chatIdRef.current) {
+            return; // Message is for a different chat
+          }
+          if (receivedIdsRef.current.has(message.id)) return;
+          receivedIdsRef.current.add(message.id);
+          
+          // If this is a bot message, hide typing indicator
+          if (message.is_auto_reply) {
+            setBotTyping(false);
+          }
+          
+          // Add message directly (like admin support)
+          setMessages((prev) => {
+            const exists = prev.some((msg) => msg && msg.id === message.id);
+            if (exists) return prev;
+            
+            // Remove optimistic messages that match this real message
+            const filtered = prev.filter((msg) => {
+              if ((msg as any)._uniqueId && msg.text === message.text && msg.sender_role === message.sender_role) {
+                return false;
               }
-              // Add to end (newest messages at end)
-              return [...prev, newMessage];
+              return true;
             });
-            // Scroll to bottom
-            setTimeout(() => {
-              flatListRef.current?.scrollToEnd({ animated: true });
-            }, 100);
-          }
-        });
-
-        // Listen for status updates
-        socketInstance.on('chatbot:status-updated', (data: any) => {
-          if (!mounted) return;
-          if (data?.chat_id === chatData?.id) {
-            setChat((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    status: data.status,
-                    needs_human_support: data.needs_human_support,
-                  }
-                : null
+            
+            // Add new message and sort
+            const updated = [...filtered, message];
+            return updated.sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
             );
-          }
+          });
+          scrollToBottom();
         });
 
-        // Listen for admin viewing
-        socketInstance.on('chatbot:admin-viewing', (data: any) => {
+        connectedSocket.on('message:receive', (message: SupportMessage) => {
           if (!mounted) return;
-          if (data?.chat_id === chatData?.id) {
-            setChat((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    admin_id: data.admin_id,
-                  }
-                : null
+          if (!message || !message.id) {
+            console.error('Invalid message received:', message);
+            return;
+          }
+          if (message.chat_id !== chatIdRef.current) {
+            return; // Message is for a different chat
+          }
+          if (receivedIdsRef.current.has(message.id)) return;
+          receivedIdsRef.current.add(message.id);
+          
+          // If this is a bot message, hide typing indicator
+          if (message.is_auto_reply) {
+            setBotTyping(false);
+          }
+          
+          // Add message directly (like admin support)
+          setMessages((prev) => {
+            const exists = prev.some((msg) => msg && msg.id === message.id);
+            if (exists) return prev;
+            
+            // Remove optimistic messages that match this real message
+            const filtered = prev.filter((msg) => {
+              if ((msg as any)._uniqueId && msg.text === message.text && msg.sender_role === message.sender_role) {
+                return false;
+              }
+              return true;
+            });
+            
+            // Add new message and sort
+            const updated = [...filtered, message];
+            return updated.sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
             );
+          });
+          scrollToBottom();
+        });
+
+        connectedSocket.on('support:admin-message', (data: { chat_id: number; message: SupportMessage }) => {
+          if (!mounted) return;
+          if (!data || !data.message || !data.message.id) {
+            console.error('Invalid admin message received:', data);
+            return;
+          }
+          if (data.chat_id !== chatIdRef.current) {
+            return; // Message is for a different chat
+          }
+          if (receivedIdsRef.current.has(data.message.id)) return;
+          receivedIdsRef.current.add(data.message.id);
+          
+          // Add message directly (like admin support)
+          setMessages((prev) => {
+            const exists = prev.some((msg) => msg && msg.id === data.message.id);
+            if (exists) return prev;
+            
+            // Add new message and sort
+            const updated = [...prev, data.message];
+            return updated.sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            );
+          });
+          scrollToBottom();
+        });
+
+        connectedSocket.on('support:message-status-updated', (data: {
+          message_id: number;
+          status: string;
+          read_at?: string;
+        }) => {
+          if (!mounted) return;
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === data.message_id
+                ? { ...msg, status: data.status as any, read_at: data.read_at || null }
+                : msg
+            )
+          );
+        });
+
+        connectedSocket.on('message:status-updated', (data: {
+          message_id: number;
+          status: string;
+          read_at?: string;
+        }) => {
+          if (!mounted) return;
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === data.message_id
+                ? { ...msg, status: data.status as any, read_at: data.read_at || null }
+                : msg
+            )
+          );
+        });
+
+        connectedSocket.on('support:admin-viewing', (data: { chat_id: number; admin_id: number }) => {
+          if (!mounted) return;
+          if (chatIdRef.current === data.chat_id) {
+            setAdminViewing(true);
           }
         });
 
-        // Listen for chat ready
-        socketInstance.on('chatbot:ready', (data: any) => {
+        connectedSocket.on('support:user-typing', (data: {
+          chat_id: number;
+          user_id: number;
+          user_role: string;
+          user_name: string;
+          is_typing: boolean;
+        }) => {
           if (!mounted) return;
-          if (data?.chat_id === chatData?.id) {
-            // Chat is ready, refresh messages if needed
-            if (chatData) {
-              loadMessages(chatData.id);
+          if (chatIdRef.current === data.chat_id && data.user_role === 'admin') {
+            setIsTyping(data.is_typing);
+            setTypingUser(data.is_typing ? data.user_name : null);
+          }
+        });
+
+        // Listen for bot typing indicator
+        connectedSocket.on('support:bot-typing', (data: {
+          chat_id: number;
+          is_typing: boolean;
+        }) => {
+          if (!mounted) return;
+          if (chatIdRef.current === data.chat_id) {
+            setBotTyping(data.is_typing);
+          }
+        });
+
+        connectedSocket.on('notification:new', (data: {
+          type: string;
+          chat_id: number;
+          message?: SupportMessage;
+        }) => {
+          if (!mounted) return;
+          if (data.type === 'admin_reply' && data.message && data.message.id) {
+            if (data.chat_id !== chatIdRef.current) {
+              return; // Message is for a different chat
             }
+            if (receivedIdsRef.current.has(data.message.id)) return;
+            receivedIdsRef.current.add(data.message.id);
+            
+            // Add message directly (like admin support)
+            setMessages((prev) => {
+              const exists = prev.some((msg) => msg && msg.id === data.message!.id);
+              if (exists) return prev;
+              
+              // Add new message and sort
+              const updated = [...prev, data.message!];
+              return updated.sort(
+                (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+              );
+            });
+            scrollToBottom();
           }
         });
-      } catch (error: any) {
-        console.error('Error initializing support chat:', error);
-        if (error?.response?.status === 401) {
-          router.replace('/login');
-        } else {
-          Alert.alert('خطأ', 'تعذر تحميل الدعم الفني. يرجى المحاولة مرة أخرى.');
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
+
+        // Listen for conversation updates (chat status changes)
+        connectedSocket.on('conversation:update', (data: { conversation: SupportChat }) => {
+          if (!mounted) return;
+          const updatedChat = data.conversation;
+          if (!updatedChat || !updatedChat.id) {
+            console.error('Invalid conversation update:', data);
+            return;
+          }
+          if (updatedChat.id === chatIdRef.current) {
+            setChat((prevChat) => {
+              // If status changed from waiting_for_admin to admin_handling, show notification
+              if (prevChat && prevChat.status === 'waiting_for_admin' && updatedChat.status === 'admin_handling') {
+                Alert.alert('تم تحديث الحالة', 'يمكنك الآن إرسال الرسائل');
+              }
+              return updatedChat;
+            });
+          }
+        });
+
+        connectedSocket.on('support:conversation-updated', (data: { conversation: SupportChat }) => {
+          if (!mounted) return;
+          const updatedChat = data.conversation;
+          if (!updatedChat || !updatedChat.id) {
+            console.error('Invalid conversation update:', data);
+            return;
+          }
+          if (updatedChat.id === chatIdRef.current) {
+            setChat(updatedChat);
+          }
+        });
+
+        connectedSocket.on('error', (error: { message: string; status?: string }) => {
+          if (!mounted) return;
+          console.error('Socket error:', error);
+          if (error.status === 'waiting_for_admin') {
+            Alert.alert('انتظر رد الدعم', error.message || 'يرجى الانتظار حتى يرد فريق الدعم');
+          }
+        });
+
+        connectedSocket.on('connect', () => {
+          if (!mounted) return;
+          console.log('Socket connected');
+          const currentChatId = chatIdRef.current;
+          if (currentChatId) {
+            connectedSocket.emit('support:join-chat', currentChatId);
+            connectedSocket.emit('support:mark-chat-read', currentChatId);
+            // Reload messages to ensure we have the latest (like admin support)
+            loadMessages(currentChatId);
+          }
+        });
+
+        connectedSocket.on('disconnect', () => {
+          if (!mounted) return;
+          console.log('Socket disconnected');
+        });
+      } catch (error) {
+        console.error('Error initializing socket:', error);
       }
     };
 
-    initialize();
+    initSocket();
 
     return () => {
       mounted = false;
-      const socketInstance = getSocket();
-      const currentChatId = chatIdRef.current;
-      if (socketInstance && currentChatId) {
-        socketInstance.emit('chatbot:leave-chat', currentChatId);
+      // Don't remove listeners here as socket is shared
+      // The socket service manages the connection lifecycle
+    };
+  }, [router]);
+
+  // Load chat and messages
+  useEffect(() => {
+    loadChat();
+    loadFAQs();
+  }, []);
+
+  // Poll for new messages as fallback (every 10 seconds) - less frequent since real-time is working
+  useEffect(() => {
+    if (!chat?.id || loading) return;
+
+    const pollInterval = setInterval(() => {
+      if (socketRef.current?.connected) {
+        // Only poll if socket is connected - real-time should handle most updates
+        loadMessages(chat.id);
       }
+    }, 10000); // Poll every 10 seconds (less frequent since real-time is working)
+
+    return () => clearInterval(pollInterval);
+  }, [chat?.id, loading]);
+
+  // Track keyboard visibility
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
+      setKeyboardVisible(true);
+    });
+    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
     };
   }, []);
 
-  // Load messages
-  const loadMessages = async (chatId: number) => {
-    setLoadingMessages(true);
+  const loadChat = async () => {
     try {
-      const response = await baseUrl.get(`/api/chatbot/chats/${chatId}/messages`, {
-        params: { limit: 100 },
-      });
-      const messagesData = response.data?.messages || [];
-      // Messages are ordered from oldest to newest, so we reverse to show newest at bottom
-      setMessages([...messagesData].reverse());
-      // Scroll to bottom after loading
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: false });
-      }, 100);
-    } catch (error: any) {
-      console.error('Error loading messages:', error);
-      if (error?.response?.status !== 404) {
-        Alert.alert('خطأ', 'تعذر تحميل الرسائل.');
+      setLoading(true);
+      const chatData = await getSupportChat();
+      setChat(chatData);
+      chatIdRef.current = chatData.id;
+      
+      // Join chat room if socket is connected
+      if (socketRef.current?.connected && chatData.id) {
+        socketRef.current.emit('support:join-chat', chatData.id);
       }
+      
+      // Load messages
+      await loadMessages(chatData.id);
+    } catch (error: any) {
+      console.error('Error loading chat:', error);
+      if (error.response?.status === 401) {
+        router.replace('/login');
+      } else {
+        Alert.alert('خطأ', 'فشل تحميل المحادثة');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadMessages = async (chatId: number) => {
+    try {
+      setLoadingMessages(true);
+      const messagesData = await getChatMessages(chatId, 50);
+      // Sort messages by created_at ascending (oldest first)
+      const sortedMessages = [...messagesData].sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+      
+      // Keep optimistic messages and merge with loaded messages (like admin support)
+      setMessages((prev) => {
+        const optimisticMessages = prev.filter((msg) => (msg as any)._uniqueId);
+        const existingIds = new Set(optimisticMessages.map((msg) => msg.id));
+        const newMessages = sortedMessages.filter((msg) => !existingIds.has(msg.id));
+        const merged = [...optimisticMessages, ...newMessages];
+        return merged.sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+      });
+      
+      // Update received IDs - clear and add all loaded messages (like admin support)
+      receivedIdsRef.current.clear();
+      sortedMessages.forEach((msg) => {
+        if (msg && msg.id && msg.id > 0) {
+          receivedIdsRef.current.add(msg.id);
+        }
+      });
+      
+      // Mark chat as read via socket (like admin support)
+      if (socketRef.current?.connected) {
+        socketRef.current.emit('support:mark-chat-read', chatId);
+      }
+      scrollToBottom();
+    } catch (error) {
+      console.error('Error loading messages:', error);
     } finally {
       setLoadingMessages(false);
     }
   };
 
-  // Send message
-  const sendMessage = async () => {
-    if (!messageText.trim() || !chat || sending) return;
-
-    const textToSend = messageText.trim();
-    setMessageText('');
-    setSending(true);
-
+  const loadFAQs = async () => {
     try {
-      const response = await baseUrl.post('/api/chatbot/messages', {
-        text: textToSend,
-      });
-
-      const sentMessage = response.data?.message;
-      const aiResponse = response.data?.ai_response;
-
-      if (sentMessage) {
-        setMessages((prev) => {
-          // Check if message already exists
-          if (prev.some((m) => m.id === sentMessage.id)) {
-            return prev;
-          }
-          // Add to end (newest messages at end)
-          return [...prev, sentMessage];
-        });
-      }
-
-      if (aiResponse) {
-        setMessages((prev) => {
-          // Check if AI response already exists
-          if (prev.some((m) => m.id === aiResponse.id)) {
-            return prev;
-          }
-          // Add to end (newest messages at end)
-          return [...prev, aiResponse];
-        });
-      }
-
-      // Update chat status if needed
-      if (response.data?.chat) {
-        setChat(response.data.chat);
-      }
-
-      // Scroll to bottom
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    } catch (error: any) {
-      console.error('Error sending message:', error);
-      setMessageText(textToSend); // Restore message text on error
-      Alert.alert('خطأ', 'تعذر إرسال الرسالة. يرجى المحاولة مرة أخرى.');
-    } finally {
-      setSending(false);
+      const faqsData = await getFAQs();
+      setFaqs(faqsData);
+    } catch (error) {
+      console.error('Error loading FAQs:', error);
     }
   };
 
-  // Send message via socket (alternative method)
-  const sendMessageViaSocket = () => {
-    if (!messageText.trim() || !socket || !isConnected || sending) return;
-
-    const textToSend = messageText.trim();
-    setMessageText('');
-
-    socket.emit('chatbot:send-message', {
-      text: textToSend,
-    });
+  const scrollToBottom = () => {
+    setTimeout(() => {
+      messagesEndRef.current?.scrollToEnd({ animated: true });
+    }, 100);
   };
 
-  // Render message item
-  const renderMessage = ({ item, index }: { item: Message; index: number }) => {
-    const isMine = item.sender_type === 'student';
-    const isAI = item.sender_type === 'ai';
-    const isAdmin = item.sender_type === 'admin';
-    const prevMessage = index > 0 ? messages[index - 1] : null;
-    const showDate =
-      !prevMessage ||
-      new Date(item.created_at).toDateString() !== new Date(prevMessage.created_at).toDateString();
+  const handleSendMessage = async () => {
+    if (!inputValue.trim() || sending) return;
+
+    // Check if chat is in waiting_for_admin status
+    if (chat?.status === 'waiting_for_admin') {
+      Alert.alert('انتظر رد الدعم', 'يرجى الانتظار حتى يرد فريق الدعم على رسالتك السابقة');
+      return;
+    }
+
+    const text = inputValue.trim();
+    setInputValue('');
+    // Don't set sending to true - we'll use bot typing indicator instead
+    // setSending(true);
+
+    // Show bot typing indicator immediately
+    setBotTyping(true);
+
+    // Create optimistic message ID to track
+    const optimisticId = `temp-${Date.now()}-${Math.random()}`;
+    const optimisticMessage: SupportMessage = {
+      id: -1, // Temporary ID
+      chat_id: chat?.id || 0,
+      sender_id: 0,
+      sender_role: 'student',
+      message_type: 'text',
+      text: text,
+      media_url: null,
+      media_type: null,
+      media_name: null,
+      media_size: null,
+      duration: null,
+      is_auto_reply: false,
+      faq_id: null,
+      delivered_at: null,
+      read_at: null,
+      created_at: new Date().toISOString(),
+      sender_name: 'أنت',
+      status: 'sent',
+      _uniqueId: optimisticId,
+    };
+
+    // Add optimistic message immediately
+    setMessages((prev) => {
+      const updated = [...prev, optimisticMessage];
+      return updated.sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+    });
+    scrollToBottom();
+
+    try {
+      // Set timeout for API call (30 seconds)
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('Request timeout')), 30000);
+      });
+
+      const response = await Promise.race([
+        sendTextMessage(text, chat?.id),
+        timeoutPromise,
+      ]) as any;
+
+      // Remove optimistic message
+      setMessages((prev) => prev.filter((msg) => (msg as any)._uniqueId !== optimisticId));
+
+      // Add real message from response
+      if (response && response.message && response.message.id) {
+        setMessages((prev) => {
+          const exists = prev.some((msg) => msg && msg.id === response.message.id);
+          if (exists) return prev;
+          const updated = [...prev, response.message];
+          return updated.sort(
+            (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+          );
+        });
+        receivedIdsRef.current.add(response.message.id);
+      }
+
+      // Add bot reply if exists
+      if (response.bot_reply && response.bot_reply.id) {
+        // Hide bot typing indicator when bot reply arrives
+        setBotTyping(false);
+        setMessages((prev) => {
+          const exists = prev.some((msg) => msg && msg.id === response.bot_reply!.id);
+          if (exists) return prev;
+          const updated = [...prev, response.bot_reply!];
+          return updated.sort(
+            (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+          );
+        });
+        receivedIdsRef.current.add(response.bot_reply.id);
+      } else {
+        // If no bot reply, hide typing indicator after a delay
+        setTimeout(() => {
+          setBotTyping(false);
+        }, 2000);
+      }
+
+      // Update chat status if changed
+      if (response.message.chat_id && chatIdRef.current !== response.message.chat_id) {
+        const updatedChat = await getSupportChat();
+        setChat(updatedChat);
+        chatIdRef.current = updatedChat.id;
+      }
+
+      scrollToBottom();
+
+      // Mark as delivered
+      if (socketRef.current && response.message.id) {
+        socketRef.current.emit('support:mark-delivered', response.message.id);
+      }
+    } catch (error: any) {
+      console.error('Error sending message:', error);
+      
+      // Hide bot typing indicator on error
+      setBotTyping(false);
+      
+      // Remove optimistic message on error
+      setMessages((prev) => prev.filter((msg) => (msg as any)._uniqueId !== optimisticId));
+
+      // Check if message was actually sent (via socket) - if so, don't show error
+      const messageWasReceived = receivedIdsRef.current.size > 0;
+      
+      // Only show error if it's not a timeout and message wasn't received via socket
+      if (error.message !== 'Request timeout' && !messageWasReceived) {
+        if (error.response?.status === 403) {
+          const errorData = error.response.data;
+          if (errorData.status === 'waiting_for_admin') {
+            Alert.alert('انتظر رد الدعم', errorData.message || 'يرجى الانتظار حتى يرد فريق الدعم');
+            if (chat) {
+              setChat({ ...chat, status: 'waiting_for_admin' });
+            }
+          } else {
+            Alert.alert('خطأ', errorData.message || 'فشل إرسال الرسالة');
+          }
+        } else if (error.message === 'Request timeout') {
+          // Don't show error for timeout - message might have been sent
+          console.log('Request timeout, but message may have been sent via socket');
+        } else {
+          // Only show error if we're sure it failed
+          Alert.alert('خطأ', 'فشل إرسال الرسالة. يرجى المحاولة مرة أخرى');
+        }
+      }
+    }
+    // Don't use finally to set sending to false - we're not using it anymore
+  };
+
+  const handleSelectFAQ = async (faq: FAQ) => {
+    setShowFAQs(false);
+    setInputValue(faq.question);
+    // Auto-send the FAQ question
+    setTimeout(() => {
+      handleSendMessage();
+    }, 100);
+  };
+
+  const handleTyping = (isTyping: boolean) => {
+    if (!socketRef.current || !chatIdRef.current) return;
+
+    socketRef.current.emit('support:typing', {
+      chat_id: chatIdRef.current,
+      is_typing: isTyping,
+    });
+
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+
+    if (isTyping) {
+      typingTimeoutRef.current = setTimeout(() => {
+        handleTyping(false);
+      }, 3000);
+    }
+  };
+
+  const handleSendImage = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('صلاحية مطلوبة', 'يجب السماح بالوصول إلى الصور');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        const asset = result.assets[0];
+        setSending(true);
+
+        try {
+          const response = await sendMediaMessage(
+            {
+              uri: asset.uri,
+              type: asset.type || 'image/jpeg',
+              name: asset.fileName || `image-${Date.now()}.jpg`,
+            },
+            undefined,
+            chat?.id
+          );
+
+          setMessages((prev) => {
+            const exists = prev.some((msg) => msg && msg.id === response.message.id);
+            if (exists) return prev;
+            // Sort messages by created_at after adding new one
+            const updated = [...prev, response.message];
+            return updated.sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            );
+          });
+          receivedIdsRef.current.add(response.message.id);
+          scrollToBottom();
+        } catch (error: any) {
+          console.error('Error sending image:', error);
+          Alert.alert('خطأ', 'فشل إرسال الصورة');
+        } finally {
+          setSending(false);
+        }
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+    }
+  };
+
+  const formatTime = (dateString: string) => {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diff = now.getTime() - date.getTime();
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+
+    if (minutes < 1) return 'الآن';
+    if (minutes < 60) return `منذ ${minutes} دقيقة`;
+    if (hours < 24) return `منذ ${hours} ساعة`;
+    if (days < 7) return `منذ ${days} يوم`;
+    return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  };
+
+  const renderMessage = ({ item }: { item: SupportMessage }) => {
+    const isMine = item.sender_role === 'student';
+    const isAutoReply = item.is_auto_reply;
 
     return (
-      <View>
-        {showDate && (
-          <View style={styles.dateSeparator}>
-            <Text style={[styles.dateText, { color: colors.secondary }]}>
-              {formatDate(item.created_at)}
-            </Text>
-          </View>
-        )}
+      <View
+        style={[
+          styles.messageRow,
+          isMine ? styles.messageRowMine : styles.messageRowOther,
+        ]}
+      >
         <View
           style={[
-            styles.messageRow,
-            isMine ? styles.messageRowMine : styles.messageRowOther,
+            styles.bubble,
+            isMine
+              ? [styles.myBubble, { backgroundColor: colors.primary }]
+              : [
+                  styles.otherBubble,
+                  {
+                    backgroundColor: isAutoReply
+                      ? colors.surfaceVariant
+                      : colors.cardBackground,
+                    borderColor: colors.cardBorder,
+                  },
+                ],
           ]}
         >
-          <View
-            style={[
-              styles.bubble,
-              {
-                backgroundColor: isMine
-                  ? colorScheme === 'dark'
-                    ? '#1E3A2E'
-                    : '#DCF8C6'
-                  : isAI
-                    ? colorScheme === 'dark'
-                      ? '#1E3A5F'
-                      : '#E3F2FD'
-                    : colorScheme === 'dark'
-                      ? colors.cardBackground
-                      : '#FFFFFF',
-                maxWidth: '75%',
-              },
-            ]}
-          >
-            {!isMine && (
+          {!isMine && (
+            <View style={styles.senderNameRow}>
+              {isAutoReply && (
+                <View style={[styles.botBadge, { backgroundColor: colors.success + '20' }]}>
+                  <MaterialIcons name="smart-toy" size={12} color={colors.success} />
+                  <Text style={[styles.botBadgeText, { color: colors.success }]}>
+                    بوت
+                  </Text>
+                </View>
+              )}
               <Text
                 style={[
                   styles.senderName,
                   {
-                    color: isAI ? '#1976D2' : colors.primary,
+                    color: isAutoReply ? colors.secondary : colors.text,
                   },
                 ]}
               >
                 {item.sender_name}
               </Text>
-            )}
+            </View>
+          )}
+          {item.text && (
             <Text
               style={[
                 styles.messageText,
                 {
-                  color: isMine
-                    ? colorScheme === 'dark'
-                      ? colors.text
-                      : '#000'
-                    : colors.text,
+                  color: isMine ? '#FFFFFF' : colors.text,
                 },
               ]}
             >
               {item.text}
             </Text>
-            <View style={styles.messageFooter}>
-              <Text
-                style={[
-                  styles.messageTime,
-                  {
-                    color: isMine
-                      ? colorScheme === 'dark'
-                        ? colors.secondary
-                        : '#666'
-                      : colors.secondary,
-                  },
-                ]}
-              >
-                {formatTime(item.created_at)}
-              </Text>
-              {isMine && (
-                <MaterialIcons
-                  name={item.read_at ? 'done-all' : item.delivered_at ? 'done' : 'schedule'}
-                  size={14}
-                  color={item.read_at ? '#4FC3F7' : item.delivered_at ? '#999' : '#999'}
-                  style={styles.messageStatusIcon}
-                />
-              )}
-            </View>
-          </View>
-        </View>
-      </View>
-    );
-  };
-
-  // Render header
-  const renderHeader = () => {
-    if (!chat) return null;
-
-    const statusText = {
-      open: 'نشط',
-      pending_admin: 'في انتظار الدعم',
-      resolved: 'تم الحل',
-      closed: 'مغلق',
-    }[chat.status];
-
-    const statusColor = {
-      open: colors.success,
-      pending_admin: colors.warning,
-      resolved: colors.success,
-      closed: colors.secondary,
-    }[chat.status];
-
-    return (
-      <View
-        style={[
-          styles.header,
-          {
-            backgroundColor: colorScheme === 'dark' ? colors.cardBackground : '#075E54',
-          },
-        ]}
-      >
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <MaterialIcons
-            name="arrow-back"
-            size={24}
-            color="#FFFFFF"
-          />
-        </TouchableOpacity>
-        <View style={styles.headerContent}>
-          <Text style={styles.headerTitle}>الدعم الفني</Text>
-          <View style={styles.headerSubtitle}>
-            <View
+          )}
+          {item.media_url && (
+            <Image
+              source={{ uri: item.media_url }}
+              style={styles.messageImage}
+              resizeMode="cover"
+            />
+          )}
+          <View style={styles.messageFooter}>
+            <Text
               style={[
-                styles.statusDot,
+                styles.messageTime,
                 {
-                  backgroundColor: isConnected ? colors.success : colors.error,
+                  color: isMine ? 'rgba(255,255,255,0.7)' : colors.secondary,
                 },
               ]}
-            />
-            <Text style={styles.headerSubtitleText}>
-              {isConnected ? 'متصل' : 'غير متصل'} • {statusText}
+            >
+              {formatTime(item.created_at)}
             </Text>
+            {isMine && (
+              <MaterialIcons
+                name={
+                  item.status === 'read'
+                    ? 'done-all'
+                    : item.status === 'delivered'
+                    ? 'done-all'
+                    : 'done'
+                }
+                size={14}
+                color={
+                  item.status === 'read'
+                    ? '#4FC3F7'
+                    : 'rgba(255,255,255,0.7)'
+                }
+                style={styles.statusIcon}
+              />
+            )}
           </View>
         </View>
       </View>
@@ -482,134 +989,401 @@ export default function SupportScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: colors.background }]}
-        edges={['top']}
-      >
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
-          <Text
-            style={[styles.loadingText, { color: colors.text }]}
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={[]}>
+        {/* Header - Fixed at top */}
+        <View
+          style={[
+            styles.header,
+            {
+              backgroundColor: colors.cardBackground,
+              borderBottomColor: colors.cardBorder,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => router.back()}
           >
-            جاري التحميل...
-          </Text>
+            <MaterialIcons name="arrow-back" size={24} color={colors.text} />
+          </TouchableOpacity>
+          <View style={styles.headerContent}>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>
+              الدعم الفني
+            </Text>
+          </View>
+          <View style={styles.faqButton}>
+            <Image
+              source={require('@/assets/images/Picsart_25-08-26_23-28-39-014.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
+          </View>
+        </View>
+
+        {/* Messages Skeleton */}
+        <View style={styles.chatContainer}>
+          <View style={styles.messagesWrapper}>
+            <View style={[styles.messagesList, { padding: 16, paddingBottom: 8 }]}>
+              {Array.from({ length: 5 }).map((_, index) => (
+                <MessageSkeleton
+                  key={`skeleton-msg-${index}`}
+                  isMine={index % 3 === 0}
+                  colors={colors}
+                  colorScheme={colorScheme}
+                />
+              ))}
+            </View>
+          </View>
         </View>
       </SafeAreaView>
     );
   }
 
+  const canSendMessage = chat?.status !== 'waiting_for_admin' && chat?.status !== 'closed' && chat?.status !== 'resolved';
+
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      edges={['top']}
-    >
-      {renderHeader()}
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={[]}>
+      {/* Header - Fixed at top */}
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: colors.cardBackground,
+            borderBottomColor: colors.cardBorder,
+          },
+        ]}
       >
-        <ImageBackground
-          source={WHATSAPP_BACKGROUND}
-          style={styles.chatBackground}
-          imageStyle={styles.chatBackgroundImage}
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => router.back()}
         >
-          {loadingMessages && messages.length === 0 ? (
-            <View style={styles.loadingMessagesContainer}>
-              <ActivityIndicator
-                size="large"
+          <MaterialIcons name="arrow-back" size={24} color={colors.text} />
+        </TouchableOpacity>
+        <View style={styles.headerContent}>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>
+            الدعم الفني
+          </Text>
+          {adminViewing && (
+            <Text style={[styles.headerSubtitle, { color: colors.secondary }]}>
+              فريق الدعم يشاهد المحادثة
+            </Text>
+          )}
+          {chat?.status === 'waiting_for_admin' && (
+            <Text style={[styles.headerSubtitle, { color: colors.warning }]}>
+              في انتظار رد الدعم
+            </Text>
+          )}
+        </View>
+        <TouchableOpacity
+          style={styles.faqButton}
+          onPress={() => setShowFAQs(!showFAQs)}
+        >
+          {showFAQs ? (
+            <MaterialIcons
+              name="close"
+              size={24}
+              color={colors.primary}
+            />
+          ) : (
+            <Image
+              source={require('@/assets/images/Picsart_25-08-26_23-28-39-014.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Bot Info Collapsible */}
+      {chat && (chat.current_intent || 
+        (chat.bot_attempts !== undefined && chat.bot_attempts > 0) ||
+        chat.escalation_reason ||
+        chat.escalated_at) && (
+        <View
+          style={[
+            styles.botInfoContainer,
+            {
+              backgroundColor: colors.surface,
+              borderBottomColor: colors.cardBorder,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.collapsibleHeader}
+            onPress={() => setBotInfoCollapsed(!botInfoCollapsed)}
+            activeOpacity={0.7}
+          >
+            <View style={styles.collapsibleHeaderContent}>
+              <MaterialIcons
+                name="smart-toy"
+                size={16}
                 color={colors.primary}
               />
+              <Text style={[styles.collapsibleHeaderText, { color: colors.text }]}>
+                معلومات البوت
+              </Text>
             </View>
-          ) : messages.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <MaterialIcons
-                name="support-agent"
-                size={64}
-                color={colors.secondary}
-              />
-              <Text style={[styles.emptyText, { color: colors.secondary }]}>
-                ابدأ المحادثة مع الدعم الفني
-              </Text>
-              <Text style={[styles.emptySubtext, { color: colors.secondary }]}>
-                سنساعدك في حل أي مشكلة تواجهك
-              </Text>
+            <MaterialIcons
+              name={botInfoCollapsed ? 'expand-more' : 'expand-less'}
+              size={20}
+              color={colors.secondary}
+            />
+          </TouchableOpacity>
+
+          {!botInfoCollapsed && (
+            <View style={styles.collapsibleContent}>
+              {chat.current_intent && (
+                <View style={styles.botInfoRow}>
+                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                    النية المكتشفة:
+                  </Text>
+                  <Text style={[styles.botInfoValue, { color: colors.text }]}>
+                    {chat.current_intent}
+                  </Text>
+                </View>
+              )}
+
+              {chat.bot_attempts !== undefined && chat.bot_attempts > 0 && (
+                <View style={styles.botInfoRow}>
+                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                    محاولات البوت:
+                  </Text>
+                  <Text style={[styles.botInfoValue, { color: colors.text }]}>
+                    {chat.bot_attempts}
+                  </Text>
+                </View>
+              )}
+
+              {chat.escalation_reason && (
+                <View style={styles.botInfoRow}>
+                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                    سبب التصعيد:
+                  </Text>
+                  <Text style={[styles.botInfoValue, { color: colors.warning }]}>
+                    {chat.escalation_reason}
+                  </Text>
+                </View>
+              )}
+
+              {chat.escalated_at && (
+                <View style={styles.botInfoRow}>
+                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                    وقت التصعيد:
+                  </Text>
+                  <Text style={[styles.botInfoValue, { color: colors.text }]}>
+                    {formatTime(chat.escalated_at)}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* FAQs Modal */}
+      {showFAQs && (
+        <View
+          style={[
+            styles.faqsContainer,
+            {
+              backgroundColor: colors.cardBackground,
+              borderBottomColor: colors.cardBorder,
+            },
+          ]}
+        >
+          <View style={styles.faqsHeader}>
+            <MaterialIcons name="help-outline" size={24} color={colors.primary} />
+            <Text style={[styles.faqsTitle, { color: colors.text }]}>
+              الأسئلة الشائعة
+            </Text>
+          </View>
+          <FlatList
+            data={faqs}
+            keyExtractor={(item) => item.id.toString()}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={[
+                  styles.faqItem,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.cardBorder,
+                  },
+                ]}
+                onPress={() => handleSelectFAQ(item)}
+                activeOpacity={0.7}
+              >
+                <View style={styles.faqItemContent}>
+                  <MaterialIcons
+                    name="question-answer"
+                    size={20}
+                    color={colors.primary}
+                    style={styles.faqIcon}
+                  />
+                  <Text style={[styles.faqQuestion, { color: colors.text }]}>
+                    {item.question}
+                  </Text>
+                </View>
+                <MaterialIcons
+                  name="chevron-left"
+                  size={20}
+                  color={colors.secondary}
+                />
+              </TouchableOpacity>
+            )}
+          />
+        </View>
+      )}
+
+      {/* Messages and Input - Inside KeyboardAvoidingView */}
+      <KeyboardAvoidingView
+        style={styles.chatContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
+      >
+        <View style={styles.messagesWrapper}>
+          {loadingMessages && messages.length === 0 ? (
+            <View style={[styles.messagesList, { padding: 16, paddingBottom: 8 }]}>
+              {Array.from({ length: 5 }).map((_, index) => (
+                <MessageSkeleton
+                  key={`skeleton-msg-${index}`}
+                  isMine={index % 3 === 0}
+                  colors={colors}
+                  colorScheme={colorScheme}
+                />
+              ))}
             </View>
           ) : (
             <FlatList
-              ref={flatListRef}
+              ref={messagesEndRef}
               data={messages}
-              renderItem={renderMessage}
-              keyExtractor={(item) => String(item.id)}
-              contentContainerStyle={[
-                styles.messagesList,
-                { justifyContent: 'flex-end' },
-              ]}
-              inverted={false}
-              onContentSizeChange={() => {
-                flatListRef.current?.scrollToEnd({ animated: false });
+              keyExtractor={(item, index) => {
+                if (item && item.id) {
+                  return item.id.toString();
+                }
+                // Fallback to index if id is missing
+                return `message-${index}-${Date.now()}`;
               }}
+              renderItem={renderMessage}
+              contentContainerStyle={styles.messagesList}
+              inverted={false}
+              onContentSizeChange={scrollToBottom}
+              keyboardShouldPersistTaps="handled"
+              ListEmptyComponent={
+                <View style={styles.emptyContainer}>
+                  <MaterialIcons
+                    name="support-agent"
+                    size={64}
+                    color={colors.secondary}
+                  />
+                  <Text style={[styles.emptyText, { color: colors.secondary }]}>
+                    ابدأ محادثة مع فريق الدعم
+                  </Text>
+                </View>
+              }
             />
           )}
-        </ImageBackground>
+        </View>
 
+        {/* Typing Indicator */}
+        {(isTyping && typingUser) || botTyping ? (
+          <View style={styles.typingContainer}>
+            <View style={styles.typingIndicator}>
+              <TypingDots colors={colors} />
+            </View>
+            <Text style={[styles.typingText, { color: colors.secondary }]}>
+              {botTyping ? 'البوت يكتب...' : `${typingUser} يكتب...`}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Input Area */}
         <View
           style={[
             styles.inputContainer,
             {
-              backgroundColor: colorScheme === 'dark' ? colors.cardBackground : '#F0F0F0',
+              backgroundColor: colors.background,
               borderTopColor: colors.cardBorder,
+              paddingBottom: keyboardVisible ? 0 : insets.bottom,
             },
           ]}
         >
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.background,
-                color: colors.text,
-                borderColor: colors.inputBorder,
-              },
-            ]}
-            value={messageText}
-            onChangeText={setMessageText}
-            placeholder="اكتب رسالتك..."
-            placeholderTextColor={colors.secondary}
-            multiline
-            maxLength={1000}
-            textAlign="right"
-            textAlignVertical="center"
-            editable={!sending && chat?.status !== 'closed'}
-          />
-          <TouchableOpacity
-            onPress={sendMessage}
-            disabled={!messageText.trim() || sending || chat?.status === 'closed'}
-            style={[
-              styles.sendButton,
-              {
-                backgroundColor:
-                  messageText.trim() && !sending && chat?.status !== 'closed'
-                    ? colors.primary
-                    : colors.secondary,
-              },
-            ]}
-          >
-            {sending ? (
-              <ActivityIndicator
-                size="small"
-                color="#FFFFFF"
-              />
-            ) : (
+          {!canSendMessage && (
+            <View
+              style={[
+                styles.warningBanner,
+                {
+                  backgroundColor: colors.warning + '20',
+                  borderColor: colors.warning,
+                },
+              ]}
+            >
               <MaterialIcons
-                name="send"
+                name="info-outline"
                 size={20}
-                color="#FFFFFF"
+                color={colors.warning}
               />
-            )}
-          </TouchableOpacity>
+              <Text style={[styles.warningText, { color: colors.warning }]}>
+                {chat?.status === 'waiting_for_admin'
+                  ? 'يرجى الانتظار حتى يرد فريق الدعم'
+                  : 'المحادثة مغلقة'}
+              </Text>
+            </View>
+          )}
+          <View style={styles.inputRow}>
+            <TouchableOpacity
+              style={styles.attachButton}
+              onPress={handleSendImage}
+              disabled={!canSendMessage || botTyping}
+            >
+              <MaterialIcons
+                name="attach-file"
+                size={24}
+                color={canSendMessage ? colors.primary : colors.secondary}
+              />
+            </TouchableOpacity>
+            <View
+              style={[
+                styles.inputWrapper,
+                {
+                  backgroundColor: colors.cardBackground,
+                  borderColor: colors.cardBorder,
+                },
+              ]}
+            >
+              <TextInput
+                style={[styles.textInput, { color: colors.text }]}
+                placeholder="اكتب رسالتك..."
+                placeholderTextColor={colors.secondary}
+                value={inputValue}
+                onChangeText={(text) => {
+                  setInputValue(text);
+                  if (text.trim()) {
+                    handleTyping(true);
+                  } else {
+                    handleTyping(false);
+                  }
+                }}
+                editable={canSendMessage && !botTyping}
+                multiline
+                maxLength={1000}
+              />
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.sendButton,
+                {
+                  backgroundColor:
+                    canSendMessage && inputValue.trim() && !botTyping
+                      ? colors.primary
+                      : colors.secondary,
+                },
+              ]}
+              onPress={handleSendMessage}
+              disabled={!canSendMessage || !inputValue.trim() || botTyping}
+            >
+              <MaterialIcons name="send" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -624,7 +1398,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 16,
+    gap: 12,
   },
   loadingText: {
     fontSize: 16,
@@ -634,113 +1408,128 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    paddingTop: 0,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
   },
   backButton: {
-    padding: 4,
+    padding: 8,
+    marginRight: 8,
   },
   headerContent: {
     flex: 1,
-    gap: 4,
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#FFFFFF',
-    textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   headerSubtitle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  headerSubtitleText: {
     fontSize: 12,
-    color: '#FFFFFF',
-    opacity: 0.9,
-    textAlign: 'right',
+    marginTop: 2,
     fontFamily: Fonts?.arabic || undefined,
   },
-  keyboardView: {
-    flex: 1,
+  faqButton: {
+    padding: 8,
   },
-  chatBackground: {
-    flex: 1,
+  faqsContainer: {
+    maxHeight: 300,
+    borderBottomWidth: 1,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  chatBackgroundImage: {
-    opacity: 0.05,
-  },
-  loadingMessagesContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  faqsHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  faqsTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  faqItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 14,
+    borderRadius: 14,
+    marginBottom: 10,
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  faqItemContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  faqIcon: {
+    marginRight: 4,
+  },
+  faqQuestion: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: Fonts?.arabic || undefined,
+    lineHeight: 20,
+  },
+  chatContainer: {
+    flex: 1,
+    minHeight: 0,
+  },
+  messagesWrapper: {
+    flex: 1,
+    minHeight: 0,
+  },
+  messagesList: {
+    padding: 16,
+    paddingBottom: 8,
+    flexGrow: 1,
   },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 16,
-    padding: 32,
+    paddingVertical: 60,
+    gap: 12,
   },
   emptyText: {
-    fontSize: 18,
-    fontWeight: '600',
-    textAlign: 'center',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  emptySubtext: {
-    fontSize: 14,
-    textAlign: 'center',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  messagesList: {
-    padding: 16,
-    paddingBottom: 8,
-  },
-  dateSeparator: {
-    alignItems: 'center',
-    marginVertical: 16,
-  },
-  dateText: {
-    fontSize: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.1)',
+    fontSize: 16,
     fontFamily: Fonts?.arabic || undefined,
   },
   messageRow: {
-    flexDirection: 'row',
-    marginBottom: 8,
+    marginBottom: 12,
   },
   messageRowMine: {
-    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
   },
   messageRowOther: {
-    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
   },
   bubble: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 16,
     maxWidth: '75%',
+    padding: 14,
+    borderRadius: 20,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  myBubble: {
+    borderBottomRightRadius: 4,
+  },
+  otherBubble: {
+    borderWidth: 1,
+    borderBottomLeftRadius: 4,
   },
   senderName: {
     fontSize: 12,
@@ -753,45 +1542,164 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontFamily: Fonts?.arabic || undefined,
   },
+  messageImage: {
+    width: 200,
+    height: 200,
+    borderRadius: 12,
+    marginTop: 8,
+  },
   messageFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginTop: 4,
+    marginTop: 6,
     gap: 4,
   },
   messageTime: {
     fontSize: 11,
     fontFamily: Fonts?.arabic || undefined,
   },
-  messageStatusIcon: {
-    marginLeft: 2,
+  statusIcon: {
+    marginLeft: 4,
   },
-  inputContainer: {
+  typingContainer: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    paddingHorizontal: 12,
+    alignItems: 'center',
+    paddingHorizontal: 16,
     paddingVertical: 8,
     gap: 8,
-    borderTopWidth: 1,
   },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 100,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    fontSize: 15,
-    borderWidth: 1,
+  typingIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  typingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    opacity: 0.6,
+  },
+  typingText: {
+    fontSize: 13,
+    fontStyle: 'italic',
     fontFamily: Fonts?.arabic || undefined,
   },
+  inputContainer: {
+    borderTopWidth: 1,
+    paddingTop: 8,
+    paddingBottom: 0,
+    marginBottom: 0,
+  },
+  warningBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+  },
+  warningText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    paddingHorizontal: 16,
+    paddingBottom: 0,
+    gap: 8,
+  },
+  attachButton: {
+    padding: 8,
+  },
+  inputWrapper: {
+    flex: 1,
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    maxHeight: 100,
+  },
+  textInput: {
+    fontSize: 15,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+    minHeight: 20,
+  },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  skeletonLine: {
+    borderRadius: 4,
+  },
+  logoImage: {
+    width: 32,
+    height: 32,
+  },
+  botInfoContainer: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  collapsibleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  collapsibleHeaderContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  collapsibleHeaderText: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  collapsibleContent: {
+    paddingTop: 8,
+    gap: 6,
+  },
+  botInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  botInfoLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  botInfoValue: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  senderNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  botBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  botBadgeText: {
+    fontSize: 10,
+    fontWeight: '600',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
   },
 });
 

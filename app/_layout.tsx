@@ -12,7 +12,6 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { syncPushTokenWithServer } from '@/services/push-notifications';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeProvider } from '@/contexts/ThemeContext';
-import storage from '@/utils/storage';
 
 // Enable RTL (Right-to-Left) for Arabic
 if (!I18nManager.isRTL) {
@@ -32,7 +31,6 @@ export default function RootLayout() {
   const colorScheme = useColorScheme();
   const router = useRouter();
   const notificationResponseListener = useRef<Notifications.Subscription | null>(null);
-  const hasCheckedInitialRoute = useRef(false);
 
   useEffect(() => {
     // Force RTL on mount
@@ -47,52 +45,6 @@ export default function RootLayout() {
     syncPushTokenWithServer();
   }, []);
 
-  // Check initial route and redirect immediately (only once)
-  // This is the ONLY place where initial routing should happen
-  useEffect(() => {
-    const checkAndRedirect = async () => {
-      if (hasCheckedInitialRoute.current) return;
-      hasCheckedInitialRoute.current = true;
-      
-      try {
-        const user = await storage.getItem('user');
-        const token = await storage.getItem('token');
-        
-        // Determine target route based on auth state
-        let targetRoute: string;
-        
-        if (user && token) {
-          try {
-            const userData = JSON.parse(user);
-            const role = userData?.role;
-            
-            // Redirect based on role
-            if (role === 'teacher' || role === 'admin') {
-              targetRoute = '/teacher-home';
-            } else {
-              // Student or any other role
-              targetRoute = '/(tabs)';
-            }
-          } catch {
-            // Parse error - treat as guest
-            targetRoute = '/(tabs)';
-          }
-        } else {
-          // No user/token - guest user
-          targetRoute = '/(tabs)';
-        }
-        
-        // Perform redirect immediately
-        router.replace(targetRoute as any);
-      } catch (error) {
-        // On error, default to home page
-        router.replace('/(tabs)' as any);
-      }
-    };
-    
-    checkAndRedirect();
-  }, []); // Run only once on mount
-
   useEffect(() => {
     notificationResponseListener.current = Notifications.addNotificationResponseReceivedListener(
       (response) => {
@@ -106,22 +58,52 @@ export default function RootLayout() {
     return () => {
       notificationResponseListener.current?.remove();
     };
-  }, []); // Remove router from dependencies - router is stable
+  }, [router]);
 
   return (
     <ThemeProvider>
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
           <NavigationThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <View style={{ flex: 1 }}>
+            <Navbar />
             <View style={{ flex: 1 }}>
-              <Navbar />
-              <View style={{ flex: 1 }}>
-                {/* Let Expo Router auto-discover all routes; keep header hidden by default */}
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="course/[id]" options={{ headerShown: false }} />
-                </Stack>
-              </View>
-              <BottomNavbar />
+              <Stack>
+                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                <Stack.Screen name="course/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="stream/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="video/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="discussion/[lectureId]" options={{ headerShown: false }} />
+              <Stack.Screen name="teacher/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="exam/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="assignment/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="grades" options={{ headerShown: false }} />
+                <Stack.Screen name="courses" options={{ headerShown: false }} />
+              <Stack.Screen name="general-courses" options={{ headerShown: false }} />
+              <Stack.Screen name="general-course/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="packages" options={{ headerShown: false }} />
+              <Stack.Screen name="package/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="package/subject/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="package/assignment/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="lectures_taple" options={{ headerShown: false }} />
+              <Stack.Screen name="social" options={{ headerShown: false }} />
+              <Stack.Screen name="messages" options={{ headerShown: false }} />
+              <Stack.Screen name="support" options={{ headerShown: false }} />
+              <Stack.Screen name="competitions" options={{ headerShown: false }} />
+              <Stack.Screen name="competition/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="leagues" options={{ headerShown: false }} />
+              <Stack.Screen name="league/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="profile" options={{ headerShown: false }} />
+              <Stack.Screen name="league/[id]/leaderboard" options={{ headerShown: false }} />
+              <Stack.Screen name="match/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="ai-learning" options={{ headerShown: false }} />
+                <Stack.Screen name="login" options={{ headerShown: false }} />
+                <Stack.Screen name="signup" options={{ headerShown: false }} />
+                <Stack.Screen name="welcome" options={{ headerShown: false }} />
+                <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+              </Stack>
+            </View>
+            <BottomNavbar />
             </View>
             <StatusBar style="auto" />
           </NavigationThemeProvider>

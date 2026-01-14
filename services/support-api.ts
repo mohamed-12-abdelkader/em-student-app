@@ -4,46 +4,61 @@ export interface SupportChat {
   id: number;
   student_id: number;
   admin_id: number | null;
-  status: 'active' | 'pending' | 'resolved' | 'closed';
-  needs_human_support: boolean;
-  last_message_at: string;
+  status: 'open' | 'bot_handling' | 'waiting_for_admin' | 'admin_handling' | 'resolved' | 'closed';
+  last_message_at: string | null;
   created_at: string;
   updated_at: string;
+  current_intent?: string | null;
+  bot_attempts?: number;
+  escalation_reason?: string | null;
+  escalated_at?: string | null;
+  student_name?: string;
+  student_email?: string;
+  unread_count?: number;
+}
+
+export interface ChatListResponse {
+  chats: SupportChat[];
+  pagination: {
+    total: number;
+    limit: number;
+    offset: number;
+    has_more: boolean;
+  };
 }
 
 export interface SupportMessage {
   id: number;
   chat_id: number;
-  sender_type: 'student' | 'ai' | 'admin';
-  sender_id: number | null;
-  message_type: 'text' | 'image' | 'audio' | 'file';
-  text?: string;
-  media_url?: string;
-  media_type?: string;
-  media_name?: string;
-  media_size?: number;
-  duration?: number;
-  knowledge_base_id?: number | null;
-  delivered_at?: string | null;
-  read_at?: string | null;
+  sender_id: number;
+  sender_role: 'student' | 'admin';
+  message_type: 'text' | 'image' | 'file' | 'audio' | 'auto_reply';
+  text: string | null;
+  media_url: string | null;
+  media_type: string | null;
+  media_name: string | null;
+  media_size: number | null;
+  duration: number | null;
+  is_auto_reply: boolean;
+  faq_id: number | null;
+  delivered_at: string | null;
+  read_at: string | null;
   created_at: string;
-  sender_name?: string;
-  // Legacy support for backward compatibility
-  sender_role?: 'student' | 'admin';
-  is_auto_reply?: boolean;
-  status?: 'sent' | 'delivered' | 'read';
+  sender_name: string;
+  status: 'sent' | 'delivered' | 'read';
+  // Client-side fields
+  _timestamp?: number;
+  _uniqueId?: string;
 }
 
 export interface SendMessageResponse {
   message: SupportMessage;
-  ai_response?: SupportMessage | null;
-  // Legacy support
-  auto_reply?: SupportMessage;
+  bot_reply?: SupportMessage | null;
 }
 
 // Get student's support chat
 export const getSupportChat = async (): Promise<SupportChat> => {
-  const response = await baseUrl.get('/api/chatbot/chat');
+  const response = await baseUrl.get('/api/support/chat');
   return response.data.chat;
 };
 
@@ -55,101 +70,88 @@ export const getChatMessages = async (
 ): Promise<SupportMessage[]> => {
   const params: any = { limit };
   if (before) params.before = before;
-  const response = await baseUrl.get(`/api/chatbot/chats/${chatId}/messages`, { params });
+  const response = await baseUrl.get(`/api/support/chats/${chatId}/messages`, { params });
   return response.data.messages || [];
 };
 
 // Send text message
-export const sendTextMessage = async (text: string): Promise<SendMessageResponse> => {
-  const response = await baseUrl.post('/api/chatbot/messages', { text });
-  // Map ai_response to auto_reply for backward compatibility
-  const data = response.data;
-  if (data.ai_response && !data.auto_reply) {
-    data.auto_reply = data.ai_response;
-  }
-  return data;
+export const sendTextMessage = async (text: string, chatId?: number): Promise<SendMessageResponse> => {
+  const payload: any = { text };
+  if (chatId) payload.chat_id = chatId;
+  const response = await baseUrl.post('/api/support/messages', payload);
+  return response.data;
 };
 
 // Send media (image/file)
-// Note: Media endpoints may need to be updated based on actual API implementation
 export const sendMediaMessage = async (
   file: { uri: string; type: string; name: string },
-  text?: string
+  text?: string,
+  chatId?: number
 ): Promise<{ message: SupportMessage }> => {
+  // Validate file object
+  if (!file || !file.uri) {
+    throw new Error('File object is required with uri property');
+  }
+
   const formData = new FormData();
+  
+  // Append file - React Native FormData format
   formData.append('file', {
     uri: file.uri,
-    type: file.type,
-    name: file.name,
+    type: file.type || 'image/jpeg',
+    name: file.name || `file-${Date.now()}.jpg`,
   } as any);
+  
   if (text) {
     formData.append('text', text);
   }
-  // Using chatbot endpoint if available, otherwise fallback to support
-  const endpoint = '/api/chatbot/messages/media';
-  try {
-    const response = await baseUrl.post(endpoint, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return response.data;
-  } catch (error: any) {
-    // Fallback to old endpoint if new one doesn't exist
-    if (error?.response?.status === 404) {
-      const response = await baseUrl.post('/api/support/messages/media', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      return response.data;
-    }
-    throw error;
+  if (chatId) {
+    formData.append('chat_id', String(chatId));
   }
+  
+  // Axios will automatically set Content-Type with boundary for FormData
+  const response = await baseUrl.post('/api/support/messages/media', formData);
+  return response.data;
 };
 
 // Send audio message
-// Note: Audio endpoints may need to be updated based on actual API implementation
 export const sendAudioMessage = async (
   audio: { uri: string; type: string; name: string },
-  duration?: number
+  duration?: number,
+  chatId?: number
 ): Promise<{ message: SupportMessage }> => {
+  // Validate audio object
+  if (!audio || !audio.uri) {
+    throw new Error('Audio object is required with uri property');
+  }
+
   const formData = new FormData();
+  
+  // Append audio - React Native FormData format
   formData.append('audio', {
     uri: audio.uri,
-    type: audio.type,
-    name: audio.name,
+    type: audio.type || 'audio/m4a',
+    name: audio.name || `audio-${Date.now()}.m4a`,
   } as any);
+  
   if (duration) {
     formData.append('duration', String(duration));
   }
-  // Using chatbot endpoint if available, otherwise fallback to support
-  const endpoint = '/api/chatbot/messages/audio';
-  try {
-    const response = await baseUrl.post(endpoint, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return response.data;
-  } catch (error: any) {
-    // Fallback to old endpoint if new one doesn't exist
-    if (error?.response?.status === 404) {
-      const response = await baseUrl.post('/api/support/messages/audio', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      return response.data;
-    }
-    throw error;
+  if (chatId) {
+    formData.append('chat_id', String(chatId));
   }
+  
+  // Axios will automatically set Content-Type with boundary for FormData
+  const response = await baseUrl.post('/api/support/messages/audio', formData);
+  return response.data;
 };
 
 // Get unread count
-// Note: This endpoint may need to be updated or removed if not available in chatbot API
 export const getUnreadCount = async (): Promise<number> => {
   try {
-    const response = await baseUrl.get('/api/chatbot/unread-count');
+    const response = await baseUrl.get('/api/support/unread-count');
     return response.data.unread_count || 0;
   } catch (error: any) {
-    // Fallback to old endpoint
-    if (error?.response?.status === 404) {
-      const response = await baseUrl.get('/api/support/unread-count');
-      return response.data.unread_count || 0;
-    }
     return 0;
   }
 };
@@ -163,17 +165,11 @@ export interface FAQ {
 }
 
 // Get FAQs
-// Note: This endpoint may need to be updated or removed if not available in chatbot API
 export const getFAQs = async (): Promise<FAQ[]> => {
   try {
-    const response = await baseUrl.get('/api/chatbot/faq');
+    const response = await baseUrl.get('/api/support/faq');
     return response.data.faqs || [];
   } catch (error: any) {
-    // Fallback to old endpoint
-    if (error?.response?.status === 404) {
-      const response = await baseUrl.get('/api/support/faq');
-      return response.data.faqs || [];
-    }
     return [];
   }
 };
@@ -217,5 +213,63 @@ export interface TestMatchResponse {
 export const testFAQMatch = async (question: string): Promise<TestMatchResponse> => {
   const response = await baseUrl.post('/api/support/faq/test-match', { question });
   return response.data;
+};
+
+// Admin API Functions
+
+// Get all chats (for admins)
+export const getAdminChats = async (
+  status?: 'bot_handling' | 'waiting_for_admin' | 'admin_handling' | 'closed' | 'resolved',
+  limit: number = 50,
+  offset: number = 0
+): Promise<ChatListResponse> => {
+  const params: any = { limit, offset };
+  if (status) params.status = status;
+  const response = await baseUrl.get('/api/support/chats', { params });
+  return response.data;
+};
+
+// Get chat by ID (for admins)
+// Note: This endpoint may not exist. Use getAdminChats() and filter by chatId instead.
+export const getAdminChat = async (chatId: number): Promise<SupportChat> => {
+  // Try to get from chats list first
+  const response = await baseUrl.get('/api/support/chats', { params: { limit: 1000 } });
+  const chats = response.data.chats || [];
+  const chat = chats.find((c: SupportChat) => c.id === chatId);
+  if (chat) {
+    return chat;
+  }
+  throw new Error(`Chat with id ${chatId} not found`);
+};
+
+// Send message as admin
+export const sendAdminMessage = async (chatId: number, text: string): Promise<{ message: SupportMessage }> => {
+  const response = await baseUrl.post('/api/support/messages', {
+    text,
+    chat_id: chatId,
+  }, {
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+  return response.data;
+};
+
+// Update chat status
+export const updateChatStatus = async (
+  chatId: number,
+  status: 'open' | 'bot_handling' | 'waiting_for_admin' | 'admin_handling' | 'closed' | 'resolved'
+): Promise<void> => {
+  await baseUrl.patch(`/api/support/chats/${chatId}/status`, { status });
+  // Response is: { "message": "Chat status updated" }
+  // Caller should reload chats list to get updated data
+};
+
+// Assign admin to chat
+export const assignAdminToChat = async (chatId: number): Promise<void> => {
+  const response = await baseUrl.post(`/api/support/chats/${chatId}/assign`);
+  // Response is: { "message": "Admin assigned to chat" }
+  // We don't return chat here, caller should fetch it separately
+  return;
 };
 
