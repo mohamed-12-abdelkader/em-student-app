@@ -1,19 +1,20 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import storage from '@/utils/storage';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Animated,
-    Dimensions,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Dimensions,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from 'react-native';
 
 interface LeagueDetails {
@@ -45,20 +46,32 @@ interface Match {
   created_at: string;
 }
 
+// Simple Tab Type
+type TabType = 'overview' | 'matches' | 'leaderboard';
+
 export default function LeagueDetailsScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+
+  // Theme
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
+  const isDark = colorScheme === 'dark';
+
   const [league, setLeague] = useState<LeagueDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
+
+  // Matches
   const [matches, setMatches] = useState<Match[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
+
   const [isAdmin, setIsAdmin] = useState(false);
-  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
-  const detailsAnimation = useRef(new Animated.Value(0)).current;
-  const detailsHeight = useRef<number>(0);
+
+  // Tabs State
+  const [activeTab, setActiveTab] = useState<TabType>('matches');
 
   useEffect(() => {
     const subscription = Dimensions.addEventListener('change', ({ window }) => {
@@ -94,12 +107,12 @@ export default function LeagueDetailsScreen() {
 
   const fetchLeagueDetails = async () => {
     if (!id) return;
-    
+
     try {
       setLoading(true);
       setError(null);
       const token = await storage.getItem('token');
-      
+
       const response = await baseUrl.get<LeagueDetails>(`/api/leagues/${id}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
@@ -107,7 +120,7 @@ export default function LeagueDetailsScreen() {
       setLeague(response.data);
     } catch (err: any) {
       console.error('Error fetching league details:', err);
-      
+
       if (err.response?.status === 404) {
         setError('الدوري غير موجود');
       } else if (err.response?.status === 403) {
@@ -122,46 +135,14 @@ export default function LeagueDetailsScreen() {
     }
   };
 
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('ar-EG', { 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-      });
-    } catch {
-      return dateStr;
-    }
-  };
-
-  const formatPrice = (value: number | null) => {
-    if (value === null || value === undefined) return 'مجاني';
-    return `${value.toLocaleString('ar-EG')} ج.م`;
-  };
-
-  const formatDateTime = (dateStr: string) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleString('ar-EG', { 
-        dateStyle: 'medium', 
-        timeStyle: 'short' 
-      });
-    } catch {
-      return dateStr;
-    }
-  };
-
   const fetchMatches = async () => {
     if (!id) return;
-    
+
     try {
       setMatchesLoading(true);
       setMatchesError(null);
       const token = await storage.getItem('token');
-      
+
       const response = await baseUrl.get<Match[]>(`/api/leagues/${id}/matches`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
@@ -170,7 +151,7 @@ export default function LeagueDetailsScreen() {
       setMatches(matchesList);
     } catch (err: any) {
       console.error('Error fetching matches:', err);
-      
+
       if (err.response?.status === 403) {
         setMatchesError('غير مصرح لك بعرض المباريات');
       } else if (err.response?.data?.message) {
@@ -183,6 +164,24 @@ export default function LeagueDetailsScreen() {
     }
   };
 
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '';
+    try {
+      const d = new Date(dateStr);
+      return d.toLocaleDateString('ar-EG', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
+    } catch {
+      return dateStr;
+    }
+  };
+
+  const formatPrice = (value: number | null) => {
+    if (value === null || value === undefined) return 'مجاني';
+    return `${value.toLocaleString('ar-EG')} ج.م`;
+  };
 
   const isMatchAvailableNow = (match: Match) => {
     try {
@@ -196,484 +195,257 @@ export default function LeagueDetailsScreen() {
     }
   };
 
-  const toggleDetails = () => {
-    const toValue = isDetailsExpanded ? 0 : 1;
-    setIsDetailsExpanded(!isDetailsExpanded);
-    
-    Animated.timing(detailsAnimation, {
-      toValue,
-      duration: 300,
-      useNativeDriver: false,
-    }).start();
-  };
-
-  const handleDetailsLayout = (event: any) => {
-    const { height } = event.nativeEvent.layout;
-    if (height > 0 && detailsHeight.current === 0) {
-      detailsHeight.current = height;
-    }
-  };
-
   if (loading) {
     return (
-      <View style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <View style={styles.loadingCard}>
-            <View style={styles.loadingIconContainer}>
-              <MaterialIcons name="emoji-events" size={64} color="#FFFFFF" />
-            </View>
-            <Text style={styles.loadingTitle}>جاري تحميل تفاصيل الدوري</Text>
-            <Text style={styles.loadingSubtitle}>نحضر لك المعلومات...</Text>
-            <ActivityIndicator size="large" color="#FFFFFF" style={styles.loadingSpinner} />
-          </View>
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={[styles.loadingTitle, { color: colors.text, marginTop: 20 }]}>جاري تحميل البيانات...</Text>
         </View>
       </View>
     );
   }
 
-  if (error) {
+  if (error || !league) {
     return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={[styles.header, { backgroundColor: colors.cardBackground }]}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <MaterialIcons name="arrow-back" size={24} color={colors.text} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>تفاصيل الدوري</Text>
         </View>
-        
         <View style={styles.errorState}>
-          <View style={styles.errorIconContainer}>
-            <MaterialIcons name="error-outline" size={80} color="#EF4444" />
-          </View>
-          <Text style={styles.errorTitle}>حدث خطأ</Text>
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity 
-            style={styles.retryButton} 
-            onPress={fetchLeagueDetails}
-            activeOpacity={0.8}
-          >
-            <MaterialIcons name="refresh" size={20} color="#FFFFFF" />
+          <MaterialIcons name="error-outline" size={64} color="#EF4444" />
+          <Text style={[styles.errorText, { color: colors.text }]}>{error || 'الدوري غير موجود'}</Text>
+          <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={fetchLeagueDetails}>
             <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.backToLeaguesButton} 
-            onPress={() => router.push('/leagues' as never)}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.backToLeaguesButtonText}>العودة للدوريات</Text>
-          </TouchableOpacity>
         </View>
       </View>
     );
   }
 
-  if (!league) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>تفاصيل الدوري</Text>
+  // Render Functions for Tabs
+  const renderOverview = () => (
+    <ScrollView style={styles.tabContent} contentContainerStyle={styles.tabContentContainer}>
+      {/* Description Card */}
+      <View style={[styles.infoCard, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
+        <Text style={[styles.sectionHeaderTitle, { color: colors.text }]}>عن الدوري</Text>
+        <Text style={[styles.descriptionText, { color: colors.secondary }]}>
+          {league.description || 'لا يوجد وصف متاح لهذا الدوري.'}
+        </Text>
+      </View>
+
+      {/* Stats Grid */}
+      <View style={styles.statsGrid}>
+        <View style={[styles.statCard, { backgroundColor: colors.surface }]}>
+          <MaterialIcons name="sports-soccer" size={24} color={colors.primary} />
+          <Text style={[styles.statValue, { color: colors.text }]}>{league.matches_count}</Text>
+          <Text style={[styles.statLabel, { color: colors.secondary }]}>مباراة</Text>
         </View>
-        
-        <View style={styles.errorState}>
-          <Text style={styles.errorTitle}>الدوري غير موجود</Text>
-          <TouchableOpacity 
-            style={styles.backToLeaguesButton} 
-            onPress={() => router.push('/leagues' as never)}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.backToLeaguesButtonText}>العودة للدوريات</Text>
-          </TouchableOpacity>
+        <View style={[styles.statCard, { backgroundColor: colors.surface }]}>
+          <MaterialIcons name="school" size={24} color="#F59E0B" />
+          <Text style={[styles.statValue, { color: colors.text }]}>{league.grade_name}</Text>
+          <Text style={[styles.statLabel, { color: colors.secondary }]}>الصف</Text>
+        </View>
+        <View style={[styles.statCard, { backgroundColor: colors.surface }]}>
+          <MaterialIcons name="calendar-today" size={24} color="#10B981" />
+          <Text style={[styles.statValue, { color: colors.text, fontSize: 13 }]}>{formatDate(league.start_date)}</Text>
+          <Text style={[styles.statLabel, { color: colors.secondary }]}>البداية</Text>
         </View>
       </View>
-    );
-  }
+
+      <View style={[styles.infoCard, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow, marginTop: 20 }]}>
+        <View style={styles.rowBetween}>
+          <View>
+            <Text style={[styles.metaLabel, { color: colors.secondary }]}>سعر الاشتراك</Text>
+            <Text style={[styles.metaValue, { color: colors.success, fontSize: 18 }]}>{formatPrice(league.price)}</Text>
+          </View>
+          {isAdmin && (
+            <View>
+              <Text style={[styles.metaLabel, { color: colors.secondary }]}>الحالة</Text>
+              <View style={[styles.statusBadge, { backgroundColor: 'rgba(59, 130, 246, 0.1)' }]}>
+                <Text style={[styles.statusBadgeText, { color: colors.primary }]}>نشط حالياً</Text>
+              </View>
+            </View>
+          )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  const renderMatches = () => (
+    <ScrollView style={styles.tabContent} contentContainerStyle={styles.tabContentContainer}>
+      {matchesLoading ? (
+        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+      ) : matches.length === 0 ? (
+        <View style={styles.emptyState}>
+          <MaterialIcons name="sports-soccer" size={64} color={colors.border} />
+          <Text style={[styles.emptyText, { color: colors.secondary }]}>لا توجد مباريات معروضة</Text>
+        </View>
+      ) : (
+        matches.map((match, index) => (
+          <MatchCard
+            key={match.id}
+            match={match}
+            isAdmin={isAdmin}
+            onPress={() => router.push(`/match/${match.id}` as never)}
+            formatDate={formatDate}
+            isMatchAvailableNow={isMatchAvailableNow}
+            colors={colors}
+            isDark={isDark}
+            index={index}
+          />
+        ))
+      )}
+    </ScrollView>
+  );
+
+  const renderLeaderboard = () => (
+    <View style={styles.centerContent}>
+      <MaterialIcons name="emoji-events" size={80} color={colors.border} />
+      <Text style={[styles.emptyText, { color: colors.text }]}>الترتيب قريباً</Text>
+      <TouchableOpacity
+        style={[styles.primaryButton, { backgroundColor: colors.primary }]}
+        onPress={() => router.push(`/league/${id}/leaderboard` as never)}
+      >
+        <Text style={styles.primaryButtonText}>فتح صفحة الترتيب الكاملة</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity 
-          style={styles.backButton}
-          onPress={() => router.back()}
-          activeOpacity={0.7}
-        >
-          <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={styles.headerContent}>
-          <View style={styles.headerIconWrapper}>
-            <MaterialIcons name="emoji-events" size={28} color="#FFFFFF" />
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+
+      {/* Immersive Hero Header */}
+      <View style={styles.heroContainer}>
+        <Image
+          source={{ uri: league.image_url || 'https://via.placeholder.com/800x600/1e293b/ffffff?text=League' }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+        <LinearGradient
+          colors={['transparent', colors.background]}
+          style={StyleSheet.absoluteFill}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+        />
+        <View style={styles.heroHeaderOverlay}>
+          <TouchableOpacity
+            style={[styles.backButtonGlass, { backgroundColor: isDark ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.8)' }]}
+            onPress={() => router.back()}
+          >
+            <MaterialIcons name="arrow-forward" size={24} color={colors.text} />
+          </TouchableOpacity>
+
+          <View style={styles.heroContent}>
+            <Text style={[styles.heroTitle, { color: colors.text }]}>{league.name}</Text>
+            <View style={styles.heroSubtitleRow}>
+              <View style={[styles.heroBadge, { backgroundColor: colors.primary }]}>
+                <Text style={styles.heroBadgeText}>{league.grade_name}</Text>
+              </View>
+            </View>
           </View>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {league.name}
-          </Text>
         </View>
       </View>
 
-      <ScrollView 
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* League Image */}
-        <View style={styles.imageSection}>
-          {league.image_url ? (
-            <Image
-              source={{ uri: league.image_url }}
-              style={styles.leagueImage}
-              contentFit="cover"
-            />
-          ) : (
-            <View style={styles.placeholderImage}>
-              <MaterialIcons name="emoji-events" size={64} color="#3B82F6" />
-            </View>
-          )}
-          
-          {/* Price Badge */}
-          <View style={styles.priceBadge}>
-            <View style={[
-              styles.badge,
-              league.price == null ? styles.badgeGreen : styles.badgeOrange
+      {/* Tabs */}
+      <View style={[styles.tabsContainer, { borderBottomColor: colors.border }]}>
+        {(['overview', 'matches', 'leaderboard'] as TabType[]).map((tab) => (
+          <TouchableOpacity
+            key={tab}
+            style={[styles.tabItem, activeTab === tab && { borderBottomColor: colors.primary }]}
+            onPress={() => setActiveTab(tab)}
+          >
+            <Text style={[
+              styles.tabText,
+              { color: activeTab === tab ? colors.primary : colors.secondary }
             ]}>
-              <MaterialIcons 
-                name={league.price == null ? "check-circle" : "attach-money"} 
-                size={16} 
-                color="#FFFFFF" 
-              />
-              <Text style={styles.badgeText}>
-                {formatPrice(league.price)}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* League Details Collapsible Section */}
-        <View style={styles.detailsSection}>
-          <TouchableOpacity
-            style={styles.detailsHeader}
-            onPress={toggleDetails}
-            activeOpacity={0.7}
-          >
-            <View style={styles.detailsHeaderLeft}>
-              <MaterialIcons name="info" size={24} color="#3B82F6" />
-              <Text style={styles.detailsHeaderTitle}>تفاصيل الدوري</Text>
-            </View>
-            <Animated.View
-              style={{
-                transform: [
-                  {
-                    rotate: detailsAnimation.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['0deg', '180deg'],
-                    }),
-                  },
-                ],
-              }}
-            >
-              <MaterialIcons name="keyboard-arrow-down" size={28} color="#64748B" />
-            </Animated.View>
+              {tab === 'overview' ? 'نظرة عامة' : tab === 'matches' ? 'المباريات' : 'الترتيب'}
+            </Text>
           </TouchableOpacity>
+        ))}
+      </View>
 
-          <Animated.View
-            style={{
-              maxHeight: detailsAnimation.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, 2000],
-              }),
-              opacity: detailsAnimation,
-              overflow: 'hidden',
-            }}
-            onLayout={handleDetailsLayout}
-          >
-            <View style={styles.infoSection}>
-              {/* Name Card */}
-              <View style={styles.infoCard}>
-                <View style={styles.infoCardHeader}>
-                  <MaterialIcons name="title" size={24} color="#3B82F6" />
-                  <Text style={styles.infoCardTitle}>اسم الدوري</Text>
-                </View>
-                <Text style={styles.infoCardValue}>{league.name}</Text>
-              </View>
-
-              {/* Grade Card */}
-              <View style={styles.infoCard}>
-                <View style={styles.infoCardHeader}>
-                  <MaterialIcons name="school" size={24} color="#3B82F6" />
-                  <Text style={styles.infoCardTitle}>الصف الدراسي</Text>
-                </View>
-                <Text style={styles.infoCardValue}>{league.grade_name}</Text>
-              </View>
-
-              {/* Matches Count Card */}
-              <View style={styles.infoCard}>
-                <View style={styles.infoCardHeader}>
-                  <MaterialIcons name="sports-soccer" size={24} color="#3B82F6" />
-                  <Text style={styles.infoCardTitle}>عدد المباريات</Text>
-                </View>
-                <View style={styles.matchesCountContainer}>
-                  <Text style={styles.matchesCountNumber}>{league.matches_count}</Text>
-                  <Text style={styles.matchesCountLabel}>مباراة</Text>
-                </View>
-              </View>
-
-              {/* Date Range Card */}
-              <View style={styles.infoCard}>
-                <View style={styles.infoCardHeader}>
-                  <MaterialIcons name="calendar-today" size={24} color="#3B82F6" />
-                  <Text style={styles.infoCardTitle}>فترة الدوري</Text>
-                </View>
-                <View style={styles.dateRangeContainer}>
-                  <View style={styles.dateItem}>
-                    <Text style={styles.dateLabel}>تاريخ البداية</Text>
-                    <Text style={styles.dateValue}>{formatDate(league.start_date)}</Text>
-                  </View>
-                  <View style={styles.dateSeparator}>
-                    <MaterialIcons name="arrow-forward" size={20} color="#64748B" />
-                  </View>
-                  <View style={styles.dateItem}>
-                    <Text style={styles.dateLabel}>تاريخ النهاية</Text>
-                    <Text style={styles.dateValue}>{formatDate(league.end_date)}</Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Description Card */}
-              {league.description && (
-                <View style={styles.infoCard}>
-                  <View style={styles.infoCardHeader}>
-                    <MaterialIcons name="description" size={24} color="#3B82F6" />
-                    <Text style={styles.infoCardTitle}>الوصف</Text>
-                  </View>
-                  <Text style={styles.descriptionText}>{league.description}</Text>
-                </View>
-              )}
-
-              {/* Metadata Cards */}
-              <View style={styles.metadataRow}>
-                <View style={styles.metadataCard}>
-                  <MaterialIcons name="add-circle-outline" size={20} color="#64748B" />
-                  <Text style={styles.metadataLabel}>تاريخ الإنشاء</Text>
-                  <Text style={styles.metadataValue}>
-                    {formatDateTime(league.created_at)}
-                  </Text>
-                </View>
-                <View style={styles.metadataCard}>
-                  <MaterialIcons name="update" size={20} color="#64748B" />
-                  <Text style={styles.metadataLabel}>آخر تحديث</Text>
-                  <Text style={styles.metadataValue}>
-                    {formatDateTime(league.updated_at)}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </Animated.View>
-        </View>
-
-        {/* Leaderboard Button */}
-        <View style={styles.leaderboardButtonContainer}>
-          <TouchableOpacity
-            style={styles.leaderboardButton}
-            onPress={() => {
-              router.push(`/league/${id}/leaderboard` as never);
-            }}
-            activeOpacity={0.8}
-          >
-            <View style={styles.leaderboardButtonContent}>
-              <View style={styles.leaderboardButtonIconWrapper}>
-                <MaterialIcons name="emoji-events" size={28} color="#FFFFFF" />
-              </View>
-              <View style={styles.leaderboardButtonTextWrapper}>
-                <Text style={styles.leaderboardButtonTitle}>عرض ترتيب الطلاب</Text>
-                <Text style={styles.leaderboardButtonSubtitle}>
-                  شاهد ترتيبك وترتيب زملائك
-                </Text>
-              </View>
-            </View>
-            <MaterialIcons name="arrow-forward" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Matches Section */}
-        <View style={styles.matchesSection}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionHeaderLeft}>
-              <MaterialIcons name="sports-soccer" size={28} color="#3B82F6" />
-              <Text style={styles.sectionTitle}>المباريات</Text>
-              <View style={styles.matchesCountBadge}>
-                <Text style={styles.matchesCountBadgeText}>{matches.length}</Text>
-              </View>
-            </View>
-          </View>
-
-          {matchesLoading ? (
-            <View style={styles.matchesLoadingContainer}>
-              <ActivityIndicator size="large" color="#3B82F6" />
-              <Text style={styles.matchesLoadingText}>جاري تحميل المباريات...</Text>
-            </View>
-          ) : matchesError ? (
-            <View style={styles.matchesErrorContainer}>
-              <MaterialIcons name="error-outline" size={48} color="#EF4444" />
-              <Text style={styles.matchesErrorText}>{matchesError}</Text>
-              <TouchableOpacity 
-                style={styles.retryMatchesButton}
-                onPress={fetchMatches}
-                activeOpacity={0.8}
-              >
-                <MaterialIcons name="refresh" size={18} color="#FFFFFF" />
-                <Text style={styles.retryMatchesButtonText}>إعادة المحاولة</Text>
-              </TouchableOpacity>
-            </View>
-          ) : matches.length === 0 ? (
-            <View style={styles.emptyMatchesContainer}>
-              <View style={styles.emptyMatchesIcon}>
-                <MaterialIcons name="sports-soccer" size={64} color="#CBD5E1" />
-              </View>
-              <Text style={styles.emptyMatchesTitle}>لا توجد مباريات حالياً</Text>
-              <Text style={styles.emptyMatchesText}>
-                سيتم إضافة المباريات قريباً
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.matchesList}>
-              {matches.map((match) => (
-                <MatchCard
-                  key={match.id}
-                  match={match}
-                  isAdmin={isAdmin}
-                  onPress={() => router.push(`/match/${match.id}` as never)}
-                  formatDate={formatDate}
-                  isMatchAvailableNow={isMatchAvailableNow}
-                />
-              ))}
-            </View>
-          )}
-        </View>
-      </ScrollView>
+      {/* Content Area */}
+      <View style={styles.contentArea}>
+        {activeTab === 'overview' && renderOverview()}
+        {activeTab === 'matches' && renderMatches()}
+        {activeTab === 'leaderboard' && renderLeaderboard()}
+      </View>
     </View>
   );
 }
 
+// Updated Match Card Component
 interface MatchCardProps {
   match: Match;
   isAdmin: boolean;
   onPress: () => void;
   formatDate: (date: string) => string;
   isMatchAvailableNow: (match: Match) => boolean;
+  colors: any;
+  isDark: boolean;
+  index: number;
 }
 
-function MatchCard({ match, isAdmin, onPress, formatDate, isMatchAvailableNow }: MatchCardProps) {
+function MatchCard({ match, isAdmin, onPress, formatDate, isMatchAvailableNow, colors, isDark, index }: MatchCardProps) {
   const availableNow = isMatchAvailableNow(match);
-  
+
   return (
     <TouchableOpacity
-      style={styles.matchCard}
+      style={[
+        styles.matchCard,
+        {
+          backgroundColor: colors.cardBackground,
+          borderColor: availableNow ? colors.success : colors.border,
+          borderWidth: 1,
+          shadowColor: colors.shadow,
+          transform: [{ scale: 1 }] // For future animations
+        }
+      ]}
       onPress={onPress}
-      activeOpacity={0.8}
+      activeOpacity={0.9}
     >
-      {/* Match Image */}
-      <View style={styles.matchImageWrapper}>
-        {match.image_url ? (
+      <View style={styles.matchCardContent}>
+        {/* Right Side: Image */}
+        <View style={styles.matchImageContainer}>
           <Image
-            source={{ uri: match.image_url }}
-            style={styles.matchImage}
+            source={{ uri: match.image_url || 'https://via.placeholder.com/100?text=Match' }}
+            style={styles.matchThumbnail}
             contentFit="cover"
           />
-        ) : (
-          <View style={styles.matchPlaceholderImage}>
-            <MaterialIcons name="sports-soccer" size={40} color="#3B82F6" />
-          </View>
-        )}
-        
-        {/* Visibility Badge */}
-        {!isAdmin && (
-          <View style={styles.matchVisibilityBadge}>
-            <View style={[
-              styles.matchBadge,
-              match.is_visible ? styles.matchBadgeGreen : styles.matchBadgeGray
-            ]}>
-              <Text style={styles.matchBadgeText}>
-                {match.is_visible ? 'ظاهر' : 'مخفي'}
-              </Text>
-            </View>
-          </View>
-        )}
-        
-        {/* Status Badge */}
-        {availableNow && (
-          <View style={styles.matchStatusBadge}>
-            <View style={styles.matchBadgeLive}>
-              <View style={styles.liveIndicator} />
-              <Text style={styles.matchBadgeText}>متاحة الآن</Text>
-            </View>
-          </View>
-        )}
-      </View>
-
-      {/* Match Content */}
-      <View style={styles.matchContent}>
-        <Text style={styles.matchTitle} numberOfLines={2}>
-          {match.name}
-        </Text>
-        
-        {match.description && (
-          <Text style={styles.matchDescription} numberOfLines={2}>
-            {match.description}
-          </Text>
-        )}
-
-        {/* Match Time Info */}
-        <View style={styles.matchTimeInfo}>
-          <View style={styles.matchTimeItem}>
-            <MaterialIcons name="calendar-today" size={16} color="#64748B" />
-            <Text style={styles.matchTimeText}>
-              {formatDate(match.start_date)}
-            </Text>
-          </View>
-          {(match.start_time && match.end_time) && (
-            <View style={styles.matchTimeItem}>
-              <MaterialIcons name="access-time" size={16} color="#64748B" />
-              <Text style={styles.matchTimeText}>
-                {match.start_time} - {match.end_time}
-              </Text>
+          {availableNow && (
+            <View style={styles.liveBadgeOverlay}>
+              <Text style={styles.liveBadgeText}>مباشر</Text>
             </View>
           )}
         </View>
 
-        {/* Match Footer */}
-        <View style={styles.matchFooter}>
-          <View style={styles.matchFooterLeft}>
-            {match.is_ended ? (
-              <View style={styles.matchEndedBadge}>
-                <MaterialIcons name="check-circle" size={16} color="#6B7280" />
-                <Text style={styles.matchEndedText}>انتهت</Text>
-              </View>
-            ) : availableNow ? (
-              <View style={styles.matchActiveBadge}>
-                <MaterialIcons name="play-circle-filled" size={16} color="#10B981" />
-                <Text style={styles.matchActiveText}>متاحة</Text>
-              </View>
+        {/* Center: Info */}
+        <View style={styles.matchInfoColumn}>
+          <Text style={[styles.matchTitle, { color: colors.text }]} numberOfLines={2}>{match.name}</Text>
+
+          <View style={styles.matchStatusRow}>
+            {availableNow ? (
+              <Text style={{ color: colors.success, fontSize: 12, fontWeight: 'bold' }}>● جاري الآن</Text>
+            ) : match.is_ended ? (
+              <Text style={{ color: colors.secondary, fontSize: 12 }}>انتهت</Text>
             ) : (
-              <View style={styles.matchUpcomingBadge}>
-                <MaterialIcons name="schedule" size={16} color="#F59E0B" />
-                <Text style={styles.matchUpcomingText}>قادمة</Text>
-              </View>
+              <Text style={{ color: colors.primary, fontSize: 12 }}>قريباً</Text>
             )}
           </View>
-          <View style={styles.matchFooterRight}>
-            <MaterialIcons name="arrow-forward" size={20} color="#3B82F6" />
-          </View>
+        </View>
+
+        {/* Left Side: Time */}
+        <View style={[styles.matchTimeContainer, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F1F5F9' }]}>
+          <Text style={[styles.matchTimeClock, { color: colors.text }]}>{match.start_time}</Text>
+          <Text style={[styles.matchTimeDate, { color: colors.secondary }]}>{formatDate(match.start_date)}</Text>
         </View>
       </View>
+
+      {/* Decorative Status Line */}
+      <View style={{ height: 4, width: '100%', backgroundColor: availableNow ? colors.success : (match.is_ended ? colors.border : colors.primary) }} />
     </TouchableOpacity>
   );
 }
@@ -681,657 +453,312 @@ function MatchCard({ match, isAdmin, onPress, formatDate, isMatchAvailableNow }:
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  loadingCard: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 28,
-    padding: 40,
-    alignItems: 'center',
-    width: '100%',
-    maxWidth: 400,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 12,
-  },
-  loadingIconContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
   },
   loadingTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  loadingSubtitle: {
-    fontSize: 16,
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: 24,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  loadingSpinner: {
-    marginTop: 8,
-  },
-  header: {
-    backgroundColor: '#3B82F6',
-    paddingTop: 12,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerContent: {
-    flex: 1,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-  },
-  headerIconWrapper: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  imageSection: {
-    width: '100%',
-    height: 250,
-    position: 'relative',
-    backgroundColor: '#EFF6FF',
-  },
-  leagueImage: {
-    width: '100%',
-    height: '100%',
-  },
-  placeholderImage: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#EFF6FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  priceBadge: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-  },
-  badge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  badgeGreen: {
-    backgroundColor: '#10B981',
-  },
-  badgeOrange: {
-    backgroundColor: '#F59E0B',
-  },
-  badgeText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  detailsSection: {
-    marginTop: 24,
-    marginHorizontal: 20,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E0F2FE',
-  },
-  detailsHeader: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 20,
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  detailsHeaderLeft: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-  },
-  detailsHeaderTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#0F172A',
     fontFamily: Fonts?.arabicBold || undefined,
-  },
-  infoSection: {
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 20,
-    gap: 16,
-  },
-  infoCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E0F2FE',
-  },
-  infoCardHeader: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 12,
-  },
-  infoCardTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#0F172A',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  infoCardValue: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1E40AF',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  matchesCountContainer: {
-    flexDirection: 'row-reverse',
-    alignItems: 'baseline',
-    gap: 8,
-  },
-  matchesCountNumber: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#3B82F6',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  matchesCountLabel: {
-    fontSize: 16,
-    color: '#64748B',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  dateRangeContainer: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 8,
-  },
-  dateItem: {
-    flex: 1,
-  },
-  dateLabel: {
-    fontSize: 12,
-    color: '#64748B',
-    marginBottom: 4,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  dateValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1E40AF',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  dateSeparator: {
-    paddingTop: 16,
-  },
-  descriptionText: {
-    fontSize: 15,
-    color: '#475569',
-    lineHeight: 24,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  metadataRow: {
-    flexDirection: 'row-reverse',
-    gap: 12,
-  },
-  metadataCard: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    padding: 16,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  metadataLabel: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 8,
-    marginBottom: 4,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  metadataValue: {
-    fontSize: 11,
-    color: '#0F172A',
-    textAlign: 'center',
-    fontFamily: Fonts?.arabic || undefined,
   },
   errorState: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 60,
-  },
-  errorIconContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#FEE2E2',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  errorTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 12,
-    fontFamily: Fonts?.arabicBold || undefined,
+    padding: 20,
   },
   errorText: {
     fontSize: 16,
-    color: '#64748B',
-    textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 24,
     fontFamily: Fonts?.arabic || undefined,
+    marginTop: 10,
+    marginBottom: 20,
+    textAlign: 'center',
   },
   retryButton: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#3B82F6',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 12,
-    gap: 8,
-    marginBottom: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
   },
   retryButtonText: {
-    color: '#FFFFFF',
+    color: '#FFF',
     fontSize: 16,
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+
+  // Hero
+  heroContainer: {
+    height: 300,
+    width: '100%',
+    position: 'relative',
+  },
+  heroHeaderOverlay: {
+    flex: 1,
+    justifyContent: 'space-between',
+    padding: 20,
+    paddingTop: 50, // Safe area
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  backButtonGlass: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+  },
+  heroContent: {
+    paddingBottom: 20,
+  },
+  heroTitle: {
+    fontSize: 32,
+    fontWeight: '900',
+    fontFamily: Fonts?.arabicBold || undefined,
+    marginBottom: 8,
+    textAlign: 'left',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
+  },
+  heroSubtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  heroBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  heroBadgeText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  header: {
+    paddingTop: 40,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+  },
+
+  // Tabs
+  tabsContainer: {
+    flexDirection: 'row-reverse',
+    borderBottomWidth: 1,
+  },
+  tabItem: {
+    flex: 1,
+    paddingVertical: 16,
+    alignItems: 'center',
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+  },
+  tabText: {
+    fontSize: 15,
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
-  backToLeaguesButton: {
+
+  // Content
+  contentArea: {
+    flex: 1,
+  },
+  tabContent: {
+    flex: 1,
+  },
+  tabContentContainer: {
+    padding: 20,
+  },
+
+  // Overview Tab
+  sectionHeaderTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+    marginBottom: 10,
+    textAlign: 'left',
+  },
+  descriptionText: {
+    fontSize: 14,
+    lineHeight: 22,
+    fontFamily: Fonts?.arabic || undefined,
+    textAlign: 'left',
+  },
+  infoCard: {
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  statsGrid: {
+    flexDirection: 'row-reverse',
+    gap: 12,
+    marginBottom: 20,
+  },
+  statCard: {
+    flex: 1,
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+    gap: 8,
+  },
+  statValue: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  statLabel: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  rowBetween: {
+    flexDirection: 'row-reverse',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  metaLabel: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic || undefined,
+    marginBottom: 4,
+    textAlign: 'right',
+  },
+  metaValue: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'right',
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  statusBadgeText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+
+  // Matches List
+  // Matches List
+  matchCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 16,
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+    position: 'relative',
+  },
+  matchCardContent: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    padding: 12,
+    gap: 12,
+  },
+  matchImageContainer: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#eee',
+    position: 'relative',
+  },
+  matchThumbnail: {
+    width: '100%',
+    height: '100%',
+  },
+  liveBadgeOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(239, 68, 68, 0.9)', // Red
+    paddingVertical: 2,
+    alignItems: 'center',
+  },
+  liveBadgeText: {
+    color: '#fff',
+    fontSize: 8,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  matchInfoColumn: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  matchTitle: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'right',
+  },
+  matchStatusRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+  },
+  matchTimeContainer: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    minWidth: 70,
+  },
+  matchTimeClock: {
+    fontSize: 16,
+    fontWeight: '900',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  matchTimeDate: {
+    fontSize: 10,
+    fontFamily: Fonts?.arabic || undefined,
+    marginTop: 2,
+  },
+  matchActionIcon: {
+    padding: 4,
+  },
+
+  // Leaderboard placeholder
+  centerContent: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 40,
+    minHeight: 300,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 40,
+  },
+  emptyText: {
+    fontSize: 16,
+    fontFamily: Fonts?.arabic || undefined,
+    marginTop: 16,
+    marginBottom: 24,
+  },
+  primaryButton: {
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
-  backToLeaguesButtonText: {
-    color: '#64748B',
+  primaryButtonText: {
+    color: '#FFF',
     fontSize: 16,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  matchesSection: {
-    paddingHorizontal: 20,
-    paddingTop: 32,
-  },
-  sectionHeader: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  sectionHeaderLeft: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-  },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  matchesCountBadge: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    minWidth: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  matchesCountBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 14,
     fontWeight: 'bold',
     fontFamily: Fonts?.arabicBold || undefined,
-  },
-  matchesLoadingContainer: {
-    paddingVertical: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  matchesLoadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#64748B',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  matchesErrorContainer: {
-    paddingVertical: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  matchesErrorText: {
-    marginTop: 12,
-    marginBottom: 16,
-    fontSize: 16,
-    color: '#EF4444',
-    textAlign: 'center',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  retryMatchesButton: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#3B82F6',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    gap: 8,
-  },
-  retryMatchesButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  emptyMatchesContainer: {
-    paddingVertical: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyMatchesIcon: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#F1F5F9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  emptyMatchesTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  emptyMatchesText: {
-    fontSize: 14,
-    color: '#64748B',
-    textAlign: 'center',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  matchesList: {
-    gap: 16,
-  },
-  matchCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E0F2FE',
-  },
-  matchImageWrapper: {
-    width: '100%',
-    height: 180,
-    position: 'relative',
-    backgroundColor: '#EFF6FF',
-  },
-  matchImage: {
-    width: '100%',
-    height: '100%',
-  },
-  matchPlaceholderImage: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#EFF6FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  matchVisibilityBadge: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-  },
-  matchStatusBadge: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-  },
-  matchBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-  },
-  matchBadgeGreen: {
-    backgroundColor: '#10B981',
-  },
-  matchBadgeGray: {
-    backgroundColor: '#6B7280',
-  },
-  matchBadgeLive: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#10B981',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    gap: 6,
-  },
-  liveIndicator: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FFFFFF',
-  },
-  matchBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  matchContent: {
-    padding: 18,
-  },
-  matchTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabicBold || undefined,
-    lineHeight: 26,
-  },
-  matchDescription: {
-    fontSize: 14,
-    color: '#64748B',
-    marginBottom: 12,
-    lineHeight: 20,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  matchTimeInfo: {
-    flexDirection: 'row-reverse',
-    gap: 16,
-    marginBottom: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  matchTimeItem: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 6,
-  },
-  matchTimeText: {
-    fontSize: 13,
-    color: '#64748B',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  matchFooter: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  matchFooterLeft: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-  },
-  matchEndedBadge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 4,
-  },
-  matchEndedText: {
-    fontSize: 13,
-    color: '#6B7280',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  matchActiveBadge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 4,
-  },
-  matchActiveText: {
-    fontSize: 13,
-    color: '#10B981',
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  matchUpcomingBadge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 4,
-  },
-  matchUpcomingText: {
-    fontSize: 13,
-    color: '#F59E0B',
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  matchFooterRight: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EFF6FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  leaderboardButtonContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 32,
-  },
-  leaderboardButton: {
-    backgroundColor: '#F59E0B',
-    borderRadius: 20,
-    padding: 20,
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  leaderboardButtonContent: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 16,
-    flex: 1,
-  },
-  leaderboardButtonIconWrapper: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  leaderboardButtonTextWrapper: {
-    flex: 1,
-  },
-  leaderboardButtonTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 4,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  leaderboardButtonSubtitle: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.9)',
-    fontFamily: Fonts?.arabic || undefined,
   },
 });
-

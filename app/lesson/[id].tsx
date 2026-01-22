@@ -9,15 +9,21 @@ import {
   Alert,
   Dimensions,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  UIManager,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 import { Colors, Fonts } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -74,6 +80,14 @@ interface LessonQuestionsResponse {
     questions: Question[];
     total: number;
   };
+};
+
+
+interface Exam {
+  id: number;
+  title: string;
+  lectureTitle: string;
+  courseTitle: string;
 }
 
 // ==================== Main Component ====================
@@ -140,33 +154,26 @@ export default function LessonQuestionsScreen() {
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [showAnswers, setShowAnswers] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isTeacher, setIsTeacher] = useState(false);
 
   // Admin Dashboard States
-  const [bulkTextModalVisible, setBulkTextModalVisible] = useState(false);
-  const [imageChoicesModalVisible, setImageChoicesModalVisible] = useState(false);
   const [addMediaModalVisible, setAddMediaModalVisible] = useState(false);
   const [rejectModalVisible, setRejectModalVisible] = useState(false);
   const [selectedQuestionForAction, setSelectedQuestionForAction] = useState<Question | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
-  // Bulk Text Form States
-  const [bulkQuestions, setBulkQuestions] = useState<any[]>([]);
-  const [bulkTextLoading, setBulkTextLoading] = useState(false);
-
-  // Image Choices Form States
-  const [imageChoicesForm, setImageChoicesForm] = useState({
-    question_text: '',
-    correct_answer_index: 0,
-    explanation: '',
-    difficulty_level: 'medium' as 'easy' | 'medium' | 'hard',
-    points: 1,
-  });
-  const [imageChoicesOptions, setImageChoicesOptions] = useState<ImagePicker.ImagePickerAsset[]>([]);
-  const [imageChoicesLoading, setImageChoicesLoading] = useState(false);
 
   // Add Media States
   const [questionMedia, setQuestionMedia] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [addMediaLoading, setAddMediaLoading] = useState(false);
+  // Exam Selection States
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
+  const [examsModalVisible, setExamsModalVisible] = useState(false);
+  const [teacherExams, setTeacherExams] = useState<Exam[]>([]);
+  const [examsLoading, setExamsLoading] = useState(false);
+  const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
+  const [addingToExam, setAddingToExam] = useState(false);
 
   // Action States
   const [approvingQuestion, setApprovingQuestion] = useState(false);
@@ -218,6 +225,82 @@ export default function LessonQuestionsScreen() {
     [lessonId, router]
   );
 
+  // Exam Selection Functions
+  const toggleSelectionMode = () => {
+    setIsSelectionMode(!isSelectionMode);
+    setSelectedQuestionIds([]);
+  };
+
+  const toggleQuestionSelection = (questionId: number) => {
+    setSelectedQuestionIds((prev) => {
+      if (prev.includes(questionId)) {
+        return prev.filter((id) => id !== questionId);
+      } else {
+        return [...prev, questionId];
+      }
+    });
+  };
+
+  const handleFetchExams = async () => {
+    setExamsLoading(true);
+    try {
+      const token = await storage.getItem('token');
+      if (!token) {
+        Alert.alert('خطأ', 'يجب تسجيل الدخول أولاً');
+        return;
+      }
+      const response = await baseUrl.get('/api/exams/teacher/lecture-exams', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.data && response.data.exams) {
+        setTeacherExams(response.data.exams);
+        setExamsModalVisible(true);
+      } else {
+        Alert.alert('تنبيه', 'لا توجد امتحانات متاحة');
+      }
+    } catch (error) {
+      console.error('Error fetching exams:', error);
+      Alert.alert('خطأ', 'فشل في جلب الامتحانات');
+    } finally {
+      setExamsLoading(false);
+    }
+  };
+
+  const handleAddQuestionsToExam = async () => {
+    if (!selectedExamId) {
+      Alert.alert('تنبيه', 'يرجى اختيار امتحان');
+      return;
+    }
+    setAddingToExam(true);
+    try {
+      const token = await storage.getItem('token');
+      if (!token) return;
+
+      const response = await baseUrl.post(
+        `/api/exams/${selectedExamId}/questions/from-bank`,
+        { questionIds: selectedQuestionIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      Alert.alert('نجح', 'تم إضافة الأسئلة للامتحان بنجاح', [
+        {
+          text: 'حسناً',
+          onPress: () => {
+            setExamsModalVisible(false);
+            setIsSelectionMode(false);
+            setSelectedQuestionIds([]);
+            setSelectedExamId(null);
+          }
+        }
+      ]);
+    } catch (error: any) {
+      console.error('Error adding questions to exam:', error);
+      Alert.alert('خطأ', error.response?.data?.message || 'فشل في إضافة الأسئلة للامتحان');
+    } finally {
+      setAddingToExam(false);
+    }
+  };
+
   // Check user role
   useEffect(() => {
     const checkUserRole = async () => {
@@ -226,6 +309,7 @@ export default function LessonQuestionsScreen() {
         if (userStr) {
           const user = JSON.parse(userStr);
           setIsAdmin(user?.role === 'admin');
+          setIsTeacher(user?.role === 'teacher');
         }
       } catch (err) {
         console.error('Error checking user role:', err);
@@ -306,206 +390,11 @@ export default function LessonQuestionsScreen() {
     }
   };
 
-  // Add new question to bulk form
-  const addBulkQuestion = () => {
-    setBulkQuestions([
-      ...bulkQuestions,
-      {
-        question_text: '',
-        options: [
-          { option_index: 0, option_type: 'text', text_content: '' },
-          { option_index: 1, option_type: 'text', text_content: '' },
-          { option_index: 2, option_type: 'text', text_content: '' },
-          { option_index: 3, option_type: 'text', text_content: '' },
-        ],
-        correct_answer_index: 0,
-        explanation: '',
-        difficulty_level: 'medium',
-        points: 1,
-      },
-    ]);
-  };
 
-  // Remove question from bulk form
-  const removeBulkQuestion = (index: number) => {
-    setBulkQuestions(bulkQuestions.filter((_, i) => i !== index));
-  };
 
-  // Update bulk question
-  const updateBulkQuestion = (index: number, field: string, value: any) => {
-    const newQuestions = [...bulkQuestions];
-    if (field.startsWith('option_')) {
-      const optionIndex = parseInt(field.split('_')[1]);
-      newQuestions[index].options[optionIndex].text_content = value;
-    } else {
-      newQuestions[index][field] = value;
-    }
-    setBulkQuestions(newQuestions);
-  };
 
-  // Submit bulk text questions
-  const handleBulkTextSubmit = useCallback(async () => {
-    if (!lessonId || bulkQuestions.length === 0) {
-      Alert.alert('خطأ', 'يرجى إضافة سؤال واحد على الأقل');
-      return;
-    }
 
-    // Validate all questions
-    for (let i = 0; i < bulkQuestions.length; i++) {
-      const q = bulkQuestions[i];
-      if (!q.question_text.trim()) {
-        Alert.alert('خطأ', `يرجى إدخال نص السؤال ${i + 1}`);
-        return;
-      }
-      for (let j = 0; j < 4; j++) {
-        if (!q.options[j]?.text_content?.trim()) {
-          Alert.alert('خطأ', `يرجى إدخال جميع الخيارات للسؤال ${i + 1}`);
-          return;
-        }
-      }
-    }
 
-    setBulkTextLoading(true);
-    try {
-      const token = await storage.getItem('token');
-      if (!token) {
-        Alert.alert('خطأ', 'يجب تسجيل الدخول أولاً');
-        setBulkTextLoading(false);
-        return;
-      }
-
-      const response = await baseUrl.post<{ success: boolean; message: string; data: Question[] }>(
-        '/api/question-bank-v2/bulk-text',
-        {
-          lesson_id: parseInt(lessonId),
-          questions: bulkQuestions.map((q) => ({
-            question_text: q.question_text.trim(),
-            options: q.options.map((opt: any) => ({
-              option_index: opt.option_index,
-              option_type: 'text',
-              text_content: opt.text_content.trim(),
-            })),
-            correct_answer_index: q.correct_answer_index,
-            explanation: q.explanation?.trim() || '',
-            difficulty_level: q.difficulty_level,
-            points: q.points,
-          })),
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      );
-
-      if (response.data?.success) {
-        Alert.alert('نجح', response.data.message || 'تم إضافة الأسئلة بنجاح');
-        setBulkTextModalVisible(false);
-        setBulkQuestions([]);
-        fetchQuestions(false);
-      } else {
-        throw new Error('فشل في إضافة الأسئلة');
-      }
-    } catch (error: any) {
-      console.error('Error adding bulk questions:', error);
-      const errorMessage = error.response?.data?.message || 'حدث خطأ في إضافة الأسئلة';
-      Alert.alert('خطأ', errorMessage);
-    } finally {
-      setBulkTextLoading(false);
-    }
-  }, [lessonId, bulkQuestions, fetchQuestions]);
-
-  // Pick image for image choices
-  const pickImageChoice = useCallback(async (index: number) => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('الصلاحيات', 'نحتاج إذن للوصول للصور.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets?.length) return;
-    const newOptions = [...imageChoicesOptions];
-    newOptions[index] = result.assets[0];
-    setImageChoicesOptions(newOptions);
-  }, [imageChoicesOptions]);
-
-  // Submit image choices question
-  const handleImageChoicesSubmit = useCallback(async () => {
-    if (!lessonId || !imageChoicesForm.question_text.trim()) {
-      Alert.alert('خطأ', 'يرجى إدخال نص السؤال');
-      return;
-    }
-
-    if (imageChoicesOptions.length !== 4 || imageChoicesOptions.some((opt) => !opt)) {
-      Alert.alert('خطأ', 'يرجى رفع 4 صور للخيارات');
-      return;
-    }
-
-    setImageChoicesLoading(true);
-    try {
-      const token = await storage.getItem('token');
-      if (!token) {
-        Alert.alert('خطأ', 'يجب تسجيل الدخول أولاً');
-        setImageChoicesLoading(false);
-        return;
-      }
-
-      const submitFormData = new FormData();
-      submitFormData.append('question_text', imageChoicesForm.question_text.trim());
-      submitFormData.append('lesson_id', lessonId);
-      submitFormData.append('correct_answer_index', imageChoicesForm.correct_answer_index.toString());
-      submitFormData.append('explanation', imageChoicesForm.explanation?.trim() || '');
-      submitFormData.append('difficulty_level', imageChoicesForm.difficulty_level);
-      submitFormData.append('points', imageChoicesForm.points.toString());
-
-      for (let i = 0; i < 4; i++) {
-        if (imageChoicesOptions[i]?.uri) {
-          const name = imageChoicesOptions[i].fileName || `option_${i}_${Date.now()}.jpg`;
-          const type = imageChoicesOptions[i].mimeType || 'image/jpeg';
-          // @ts-ignore - React Native FormData file shape
-          submitFormData.append(`option_${i}`, { uri: imageChoicesOptions[i].uri, name, type });
-        }
-      }
-
-      const response = await baseUrl.post<{ success: boolean; message: string; data: Question }>(
-        '/api/question-bank-v2/image-choices',
-        submitFormData,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'multipart/form-data',
-          },
-        }
-      );
-
-      if (response.data?.success) {
-        Alert.alert('نجح', response.data.message || 'تم إضافة السؤال بنجاح');
-        setImageChoicesModalVisible(false);
-        setImageChoicesForm({
-          question_text: '',
-          correct_answer_index: 0,
-          explanation: '',
-          difficulty_level: 'medium',
-          points: 1,
-        });
-        setImageChoicesOptions([]);
-        fetchQuestions(false);
-      } else {
-        throw new Error('فشل في إضافة السؤال');
-      }
-    } catch (error: any) {
-      console.error('Error adding image choices question:', error);
-      const errorMessage = error.response?.data?.message || 'حدث خطأ في إضافة السؤال';
-      Alert.alert('خطأ', errorMessage);
-    } finally {
-      setImageChoicesLoading(false);
-    }
-  }, [lessonId, imageChoicesForm, imageChoicesOptions, fetchQuestions]);
 
   // Pick image for question media
   const pickQuestionMedia = useCallback(async () => {
@@ -784,96 +673,67 @@ export default function LessonQuestionsScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Header */}
-        <View style={[styles.header, { backgroundColor: colors.cardBackground, borderBottomColor: colors.cardBorder, paddingHorizontal: responsiveValues.padding, paddingVertical: isTablet ? 16 : 12 }]}>
-          {/* Top Row: Back Button + Title */}
-          <View style={styles.headerTopRow}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={[styles.backButton, { backgroundColor: colors.surfaceVariant + '40', borderColor: colors.cardBorder, width: responsiveValues.buttonHeight, height: responsiveValues.buttonHeight }]}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons name="arrow-back" size={responsiveValues.iconSize} color={colors.text} />
-            </TouchableOpacity>
-            <View style={[styles.headerContent, { flex: 1, marginLeft: responsiveValues.smallGap }]}>
-              <LinearGradient
-                colors={[colors.primary + '20', colors.primary + '10']}
-                style={[styles.headerIconWrapper, { width: responsiveValues.buttonHeight, height: responsiveValues.buttonHeight }]}
-              >
-                <MaterialIcons name="quiz" size={responsiveValues.iconSize} color={colors.primary} />
-              </LinearGradient>
-              <View style={styles.headerTextWrapper}>
-                <Text style={[styles.headerTitle, { color: colors.text, fontSize: responsiveValues.titleSize }]} numberOfLines={1}>
-                  أسئلة الدرس
-                </Text>
-                <Text style={[styles.headerSubtitle, { color: colors.secondary, fontSize: responsiveValues.subtitleSize }]} numberOfLines={1}>
-                  {questions.length} {questions.length === 1 ? 'سؤال' : 'سؤال'}
-                </Text>
-              </View>
-            </View>
-          </View>
+        <View style={[styles.header, { backgroundColor: colors.cardBackground, borderBottomColor: colors.cardBorder, paddingHorizontal: responsiveValues.padding, paddingVertical: isTablet ? 16 : 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={[styles.backButton, { backgroundColor: colors.surfaceVariant + '40', borderColor: colors.cardBorder, width: responsiveValues.buttonHeight, height: responsiveValues.buttonHeight }]}
+            activeOpacity={0.7}
+          >
+            <MaterialIcons name="arrow-back" size={responsiveValues.iconSize} color={colors.text} />
+          </TouchableOpacity>
 
-          {/* Bottom Row: Action Buttons */}
-          {(questions.length > 0 || isAdmin) && (
-            <View style={[styles.headerBottomRow, { marginTop: isTablet ? 12 : 10, gap: isTablet ? 10 : 8 }]}>
-              {questions.length > 0 && (
+          <View style={{ flexDirection: 'row', gap: isTablet ? 12 : 8 }}>
+            {isAdmin && (
+              <>
                 <TouchableOpacity
-                  onPress={toggleShowAnswers}
-                  style={[styles.showAnswersButton, {
-                    backgroundColor: showAnswers ? colors.success : colors.primary,
-                    paddingHorizontal: isTablet ? 16 : isSmallPhone ? 10 : 12,
-                    paddingVertical: isTablet ? 10 : isSmallPhone ? 7 : 8,
-                    borderRadius: isTablet ? 12 : 10,
-                    flex: isAdmin ? 0 : 1,
-                  }]}
-                  activeOpacity={0.8}
+                  onPress={() => router.push(`/lesson/bulk-add?lessonId=${lessonId}`)}
+                  style={[styles.backButton, { backgroundColor: colors.primary + '15', borderColor: colors.primary, width: responsiveValues.buttonHeight, height: responsiveValues.buttonHeight }]}
+                  activeOpacity={0.7}
                 >
-                  <MaterialIcons name={showAnswers ? 'visibility-off' : 'visibility'} size={isTablet ? 22 : isSmallPhone ? 16 : 18} color="#FFFFFF" />
-                  {!isSmallPhone && (
-                    <Text style={[styles.showAnswersButtonText, { fontSize: isTablet ? 14 : 12, marginLeft: 6 }]}>
-                      {showAnswers ? 'إخفاء الإجابات' : 'عرض الإجابات'}
-                    </Text>
-                  )}
+                  <MaterialIcons name="add" size={responsiveValues.iconSize} color={colors.primary} />
                 </TouchableOpacity>
-              )}
-              {isAdmin && (
-                <View style={[styles.adminActions, { flex: 1, gap: isTablet ? 10 : 8 }]}>
-                  <TouchableOpacity
-                    onPress={() => setBulkTextModalVisible(true)}
-                    style={[styles.adminActionButton, {
-                      backgroundColor: colors.primary,
-                      paddingHorizontal: isTablet ? 14 : isSmallPhone ? 8 : 10,
-                      paddingVertical: isTablet ? 10 : isSmallPhone ? 7 : 8,
-                      borderRadius: isTablet ? 12 : 10,
-                      flex: 1,
-                    }]}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialIcons name="add" size={isTablet ? 20 : isSmallPhone ? 14 : 16} color="#FFFFFF" />
-                    {!isSmallPhone && (
-                      <Text style={[styles.adminActionButtonText, { fontSize: isTablet ? 13 : 10, marginLeft: 4 }]}>نصية</Text>
-                    )}
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setImageChoicesModalVisible(true)}
-                    style={[styles.adminActionButton, {
-                      backgroundColor: colors.warning,
-                      paddingHorizontal: isTablet ? 14 : isSmallPhone ? 8 : 10,
-                      paddingVertical: isTablet ? 10 : isSmallPhone ? 7 : 8,
-                      borderRadius: isTablet ? 12 : 10,
-                      flex: 1,
-                    }]}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialIcons name="image" size={isTablet ? 20 : isSmallPhone ? 14 : 16} color="#FFFFFF" />
-                    {!isSmallPhone && (
-                      <Text style={[styles.adminActionButtonText, { fontSize: isTablet ? 13 : 10, marginLeft: 4 }]}>صور</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          )}
+                <TouchableOpacity
+                  onPress={() => router.push(`/lesson/add-image-question?lessonId=${lessonId}`)}
+                  style={[styles.backButton, { backgroundColor: colors.warning + '15', borderColor: colors.warning, width: responsiveValues.buttonHeight, height: responsiveValues.buttonHeight }]}
+                  activeOpacity={0.7}
+                >
+                  <MaterialIcons name="image" size={responsiveValues.iconSize} color={colors.warning} />
+                </TouchableOpacity>
+              </>
+            )}
+
+            {questions.length > 0 && (
+              <TouchableOpacity
+                onPress={toggleShowAnswers}
+                style={[styles.backButton, {
+                  backgroundColor: showAnswers ? colors.success : colors.surfaceVariant + '40',
+                  borderColor: showAnswers ? colors.success : colors.cardBorder,
+                  width: responsiveValues.buttonHeight,
+                  height: responsiveValues.buttonHeight
+                }]}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons name={showAnswers ? 'visibility-off' : 'visibility'} size={responsiveValues.iconSize} color={showAnswers ? '#FFFFFF' : colors.text} />
+              </TouchableOpacity>
+            )}
+
+            {(isAdmin || isTeacher) && (
+              <TouchableOpacity
+                onPress={toggleSelectionMode}
+                style={[styles.backButton, {
+                  backgroundColor: isSelectionMode ? colors.primary : colors.surfaceVariant + '40',
+                  borderColor: isSelectionMode ? colors.primary : colors.cardBorder,
+                  width: responsiveValues.buttonHeight,
+                  height: responsiveValues.buttonHeight
+                }]}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons name={isSelectionMode ? "close" : "playlist-add-check"} size={responsiveValues.iconSize} color={isSelectionMode ? '#FFFFFF' : colors.text} />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
+
 
         <ScrollView
           style={styles.scrollView}
@@ -897,6 +757,14 @@ export default function LessonQuestionsScreen() {
               <Text style={[styles.emptySubtitle, { color: colors.secondary }]}>
                 لم يتم إضافة أي أسئلة لهذا الدرس بعد
               </Text>
+              {isAdmin && (
+                <TouchableOpacity
+                  style={[styles.retryButton, { backgroundColor: colors.primary, marginTop: 20 }]}
+                  onPress={() => router.push(`/lesson/bulk-add?lessonId=${lessonId}`)}
+                >
+                  <Text style={styles.retryButtonText}>إضافة سؤال جديد</Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             <View style={[styles.questionsList, { gap: responsiveValues.gap }]}>
@@ -906,27 +774,25 @@ export default function LessonQuestionsScreen() {
                 const showResult = showAnswers && selectedAnswer !== undefined;
 
                 return (
-                  <View
-                    key={question.id}
-                    style={[
-                      styles.questionCard,
-                      {
-                        backgroundColor: colors.cardBackground,
-                        borderColor: colors.cardBorder,
-                        padding: responsiveValues.cardPadding,
-                        borderRadius: isTablet ? 24 : 20,
-                      },
-                    ]}
-                  >
-                    <LinearGradient
-                      colors={colorScheme === 'dark' ? ['transparent', 'transparent'] : ['rgba(59,130,246,0.02)', 'rgba(139,92,246,0.02)']}
-                      style={styles.questionCardGradient}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                    />
+                  <View key={question.id} style={[styles.questionCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, padding: responsiveValues.cardPadding, borderRadius: isTablet ? 18 : 16 }]}>
+                    {/* Selection Checkbox */}
+                    {isSelectionMode && (
+                      <TouchableOpacity
+                        onPress={() => toggleQuestionSelection(question.id)}
+                        style={{ position: 'absolute', top: 12, right: 12, zIndex: 10 }}
+                      >
+                        <View style={{
+                          width: 24, height: 24, borderRadius: 6, borderWidth: 2,
+                          borderColor: selectedQuestionIds.includes(question.id) ? colors.primary : colors.secondary,
+                          backgroundColor: selectedQuestionIds.includes(question.id) ? colors.primary : 'transparent',
+                          justifyContent: 'center', alignItems: 'center'
+                        }}>
+                          {selectedQuestionIds.includes(question.id) && <MaterialIcons name="check" size={16} color="#FFFFFF" />}
+                        </View>
+                      </TouchableOpacity>
+                    )}
 
-                    {/* Question Header */}
-                    <View style={[styles.questionHeader, { marginBottom: responsiveValues.smallGap }]}>
+                    <View style={[styles.questionHeader, { marginBottom: responsiveValues.gap }]}>
                       <View style={styles.questionNumberWrapper}>
                         <LinearGradient
                           colors={[colors.primary + '20', colors.primary + '10']}
@@ -1132,185 +998,100 @@ export default function LessonQuestionsScreen() {
             </View>
           )}
         </ScrollView>
+        {/* Selection FAB */}
+        {isSelectionMode && selectedQuestionIds.length > 0 && (
+          <TouchableOpacity
+            style={{
+              position: 'absolute',
+              bottom: 30,
+              left: 20,
+              right: 20,
+              backgroundColor: colors.primary,
+              padding: 16,
+              borderRadius: 16,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 12,
+              shadowColor: colors.primary,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.3,
+              shadowRadius: 8,
+              elevation: 6,
+              zIndex: 100,
+            }}
+            onPress={handleFetchExams}
+            activeOpacity={0.9}
+          >
+            <MaterialIcons name="add-circle-outline" size={24} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: 'bold', fontFamily: Fonts?.arabicBold }}>
+              {`إضافة ${selectedQuestionIds.length} سؤال للامتحان`}
+            </Text>
+          </TouchableOpacity>
+        )}
       </SafeAreaView>
 
-      {/* Bulk Text Questions Modal */}
+      {/* Exams Modal */}
       <Modal
-        visible={bulkTextModalVisible}
+        visible={examsModalVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setBulkTextModalVisible(false)}
+        onRequestClose={() => setExamsModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
           <LinearGradient
             colors={colorScheme === 'dark' ? [colors.cardBackground, colors.surface] : ['#FFFFFF', '#F8FAFC']}
-            style={[styles.modalContent, { borderColor: colors.cardBorder, maxWidth: responsiveValues.modalMaxWidth, maxHeight: responsiveValues.modalMaxHeight }]}
+            style={[styles.modalContent, { borderColor: colors.cardBorder, maxHeight: '80%' }]}
           >
-            <View style={[styles.modalHeader, { borderBottomColor: colors.cardBorder, padding: isTablet ? 24 : 20 }]}>
-              <Text style={[styles.modalTitle, { color: colors.text, fontSize: isTablet ? 24 : isSmallPhone ? 18 : 20 }]}>إضافة أسئلة نصية جماعية</Text>
-              <TouchableOpacity onPress={() => setBulkTextModalVisible(false)}>
-                <MaterialIcons name="close" size={isTablet ? 28 : isSmallPhone ? 22 : 24} color={colors.secondary} />
+            <View style={[styles.modalHeader, { borderBottomColor: colors.cardBorder }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>اختر الامتحان</Text>
+              <TouchableOpacity onPress={() => setExamsModalVisible(false)}>
+                <MaterialIcons name="close" size={24} color={colors.secondary} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={[styles.modalScrollView, { maxHeight: isTablet ? 600 : 500 }]} showsVerticalScrollIndicator={false}>
-              <View style={[styles.modalBody, { padding: isTablet ? 24 : 20 }]}>
-                <View style={[styles.bulkQuestionsList, { gap: isTablet ? 24 : 20 }]}>
-                  {bulkQuestions.map((question, qIndex) => (
-                    <View key={qIndex} style={[styles.bulkQuestionCard, { backgroundColor: colors.surfaceVariant + '20', borderColor: colors.cardBorder, padding: isTablet ? 20 : 16, borderRadius: isTablet ? 18 : 16 }]}>
-                      <View style={[styles.bulkQuestionHeader, { marginBottom: isTablet ? 20 : 16 }]}>
-                        <Text style={[styles.bulkQuestionNumber, { color: colors.text, fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>سؤال {qIndex + 1}</Text>
-                        {bulkQuestions.length > 1 && (
-                          <TouchableOpacity
-                            onPress={() => removeBulkQuestion(qIndex)}
-                            style={[styles.removeQuestionButton, { backgroundColor: colors.error + '15', width: isTablet ? 40 : isSmallPhone ? 28 : 32, height: isTablet ? 40 : isSmallPhone ? 28 : 32 }]}
-                          >
-                            <MaterialIcons name="delete" size={isTablet ? 22 : isSmallPhone ? 16 : 18} color={colors.error} />
-                          </TouchableOpacity>
-                        )}
-                      </View>
-
-                      <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
-                        <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>نص السؤال *</Text>
-                        <TextInput
-                          style={[styles.formInput, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
-                          placeholder="أدخل نص السؤال"
-                          placeholderTextColor={colors.secondary}
-                          value={question.question_text}
-                          onChangeText={(text) => updateBulkQuestion(qIndex, 'question_text', text)}
-                          multiline
-                        />
-                      </View>
-
-                      <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
-                        <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>الخيارات *</Text>
-                        {question.options.map((option: any, optIndex: number) => (
-                          <View key={optIndex} style={[styles.optionInputRow, { gap: isTablet ? 10 : 8, marginBottom: isTablet ? 14 : 12 }]}>
-                            <View style={[styles.optionIndexBadge, { backgroundColor: colors.primary + '15', width: isTablet ? 36 : isSmallPhone ? 28 : 32, height: isTablet ? 36 : isSmallPhone ? 28 : 32 }]}>
-                              <Text style={[styles.optionIndexBadgeText, { color: colors.primary, fontSize: isTablet ? 16 : isSmallPhone ? 12 : 14 }]}>
-                                {String.fromCharCode(65 + optIndex)}
-                              </Text>
-                            </View>
-                            <TextInput
-                              style={[styles.optionInput, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 14 : 12, paddingVertical: isTablet ? 12 : 10, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, borderRadius: isTablet ? 12 : 10 }]}
-                              placeholder={`الخيار ${String.fromCharCode(65 + optIndex)}`}
-                              placeholderTextColor={colors.secondary}
-                              value={option.text_content}
-                              onChangeText={(text) => updateBulkQuestion(qIndex, `option_${optIndex}`, text)}
-                            />
-                            <TouchableOpacity
-                              style={[styles.correctAnswerButton, { backgroundColor: question.correct_answer_index === optIndex ? colors.success : colors.surfaceVariant + '40', borderColor: question.correct_answer_index === optIndex ? colors.success : colors.cardBorder, width: isTablet ? 40 : isSmallPhone ? 32 : 36, height: isTablet ? 40 : isSmallPhone ? 32 : 36 }]}
-                              onPress={() => updateBulkQuestion(qIndex, 'correct_answer_index', optIndex)}
-                            >
-                              <MaterialIcons
-                                name={question.correct_answer_index === optIndex ? 'check-circle' : 'radio-button-unchecked'}
-                                size={isTablet ? 24 : isSmallPhone ? 18 : 20}
-                                color={question.correct_answer_index === optIndex ? '#FFFFFF' : colors.secondary}
-                              />
-                            </TouchableOpacity>
-                          </View>
-                        ))}
-                      </View>
-
-                      <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
-                        <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>التوضيح</Text>
-                        <TextInput
-                          style={[styles.formTextArea, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, minHeight: isTablet ? 120 : 100, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
-                          placeholder="أدخل توضيح الإجابة (اختياري)"
-                          placeholderTextColor={colors.secondary}
-                          value={question.explanation}
-                          onChangeText={(text) => updateBulkQuestion(qIndex, 'explanation', text)}
-                          multiline
-                          numberOfLines={3}
-                        />
-                      </View>
-
-                      <View style={[styles.formRow, { gap: isTablet ? 16 : 12 }]}>
-                        <View style={[styles.formGroup, { flex: 1 }]}>
-                          <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>مستوى الصعوبة</Text>
-                          <View style={[styles.difficultyButtons, { gap: isTablet ? 10 : 8 }]}>
-                            {['easy', 'medium', 'hard'].map((level) => (
-                              <TouchableOpacity
-                                key={level}
-                                style={[
-                                  styles.difficultyButton,
-                                  {
-                                    backgroundColor: question.difficulty_level === level ? getDifficultyColor(level) : colors.surfaceVariant + '40',
-                                    borderColor: question.difficulty_level === level ? getDifficultyColor(level) : colors.cardBorder,
-                                    paddingVertical: isTablet ? 12 : 10,
-                                    borderRadius: isTablet ? 12 : 10,
-                                  },
-                                ]}
-                                onPress={() => updateBulkQuestion(qIndex, 'difficulty_level', level)}
-                              >
-                                <Text
-                                  style={[
-                                    styles.difficultyButtonText,
-                                    { color: question.difficulty_level === level ? '#FFFFFF' : colors.text, fontSize: isTablet ? 14 : isSmallPhone ? 11 : 13 },
-                                  ]}
-                                >
-                                  {getDifficultyText(level)}
-                                </Text>
-                              </TouchableOpacity>
-                            ))}
-                          </View>
-                        </View>
-                        <View style={[styles.formGroup, { flex: 1 }]}>
-                          <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>النقاط</Text>
-                          <TextInput
-                            style={[styles.formInput, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
-                            placeholder="1"
-                            placeholderTextColor={colors.secondary}
-                            value={question.points?.toString() || '1'}
-                            onChangeText={(text) => updateBulkQuestion(qIndex, 'points', parseInt(text) || 1)}
-                            keyboardType="numeric"
-                          />
-                        </View>
-                      </View>
+            <ScrollView style={styles.modalScrollView} contentContainerStyle={{ padding: 20 }}>
+              {examsLoading ? (
+                <ActivityIndicator size="large" color={colors.primary} />
+              ) : (
+                teacherExams.map((exam) => (
+                  <TouchableOpacity
+                    key={exam.id}
+                    style={{
+                      padding: 16,
+                      borderRadius: 12,
+                      borderWidth: 2,
+                      borderColor: selectedExamId === exam.id ? colors.primary : colors.cardBorder,
+                      backgroundColor: selectedExamId === exam.id ? colors.primary + '10' : colors.cardBackground,
+                      marginBottom: 12,
+                    }}
+                    onPress={() => setSelectedExamId(exam.id)}
+                  >
+                    <Text style={{ color: colors.text, fontSize: 16, fontWeight: 'bold', fontFamily: Fonts?.arabicBold, marginBottom: 4 }}>{exam.title}</Text>
+                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                      <Text style={{ color: colors.secondary, fontSize: 12 }}>{exam.courseTitle}</Text>
+                      <Text style={{ color: colors.secondary, fontSize: 12 }}>•</Text>
+                      <Text style={{ color: colors.secondary, fontSize: 12 }}>{exam.lectureTitle}</Text>
                     </View>
-                  ))}
-                </View>
-
-                {bulkQuestions.length === 0 && (
-                  <View style={[styles.emptyBulkQuestions, { paddingVertical: isTablet ? 50 : 40 }]}>
-                    <MaterialIcons name="quiz" size={isTablet ? 64 : isSmallPhone ? 40 : 48} color={colors.secondary} />
-                    <Text style={[styles.emptyBulkQuestionsText, { color: colors.secondary, fontSize: isTablet ? 16 : isSmallPhone ? 12 : 14, marginTop: isTablet ? 16 : 12 }]}>لا توجد أسئلة</Text>
-                  </View>
-                )}
-
-                <TouchableOpacity
-                  onPress={addBulkQuestion}
-                  style={[styles.addQuestionButton, { backgroundColor: colors.primary + '15', borderColor: colors.primary, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12, gap: isTablet ? 10 : 8 }]}
-                >
-                  <MaterialIcons name="add" size={isTablet ? 24 : isSmallPhone ? 18 : 20} color={colors.primary} />
-                  <Text style={[styles.addQuestionButtonText, { color: colors.primary, fontSize: isTablet ? 17 : isSmallPhone ? 13 : 15 }]}>إضافة سؤال</Text>
-                </TouchableOpacity>
-              </View>
+                  </TouchableOpacity>
+                ))
+              )}
             </ScrollView>
 
-            <View style={[styles.modalFooter, { borderTopColor: colors.cardBorder, padding: isTablet ? 24 : 20, gap: isTablet ? 16 : 12 }]}>
+            <View style={[styles.modalFooter, { borderTopColor: colors.cardBorder }]}>
               <TouchableOpacity
-                onPress={() => {
-                  setBulkTextModalVisible(false);
-                  setBulkQuestions([]);
-                }}
-                style={[styles.modalButton, styles.modalButtonCancel, { borderColor: colors.cardBorder, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12 }]}
+                onPress={handleAddQuestionsToExam}
+                disabled={!selectedExamId || addingToExam}
+                style={[styles.modalButton, styles.modalButtonSave, {
+                  backgroundColor: colors.primary,
+                  opacity: !selectedExamId || addingToExam ? 0.5 : 1,
+                  flex: 1
+                }]}
               >
-                <Text style={[styles.modalButtonText, { color: colors.text, fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>إلغاء</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleBulkTextSubmit}
-                disabled={bulkTextLoading || bulkQuestions.length === 0}
-                style={[
-                  styles.modalButton,
-                  styles.modalButtonSave,
-                  { backgroundColor: colors.primary, opacity: bulkQuestions.length === 0 ? 0.5 : 1, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12 },
-                ]}
-              >
-                {bulkTextLoading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
+                {addingToExam ? (
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={[styles.modalButtonText, { color: '#FFFFFF', fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>إضافة الأسئلة</Text>
+                  <Text style={[styles.modalButtonText, { color: '#FFFFFF' }]}>إضافة الأسئلة</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1318,168 +1099,85 @@ export default function LessonQuestionsScreen() {
         </View>
       </Modal>
 
+
+
+      {/* Reject Question Modal */}
+      <Modal
+        visible={rejectModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setRejectModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <LinearGradient
+            colors={colorScheme === 'dark' ? [colors.cardBackground, colors.surface] : ['#FFFFFF', '#F8FAFC']}
+            style={[styles.modalContent, { borderColor: colors.cardBorder, maxWidth: responsiveValues.modalMaxWidth, maxHeight: responsiveValues.modalMaxHeight }]}
+          >
+            <View style={[styles.modalHeader, { borderBottomColor: colors.cardBorder, padding: isTablet ? 24 : 20 }]}>
+              <Text style={[styles.modalTitle, { color: colors.text, fontSize: isTablet ? 24 : isSmallPhone ? 18 : 20 }]}>رفض السؤال</Text>
+              <TouchableOpacity onPress={() => setRejectModalVisible(false)}>
+                <MaterialIcons name="close" size={isTablet ? 28 : isSmallPhone ? 22 : 24} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={[styles.modalScrollView, { maxHeight: isTablet ? 600 : 500 }]} showsVerticalScrollIndicator={false}>
+              <View style={[styles.modalBody, { padding: isTablet ? 24 : 20 }]}>
+                {selectedQuestionForAction && (
+                  <View style={[styles.modalQuestionInfo, { backgroundColor: colors.surfaceVariant + '40', padding: isTablet ? 16 : 12, borderRadius: isTablet ? 14 : 12, marginBottom: isTablet ? 20 : 16, gap: isTablet ? 10 : 8 }]}>
+                    <MaterialIcons name="quiz" size={isTablet ? 24 : isSmallPhone ? 18 : 20} color={colors.primary} />
+                    <Text style={[styles.modalQuestionInfoText, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14 }]} numberOfLines={2}>
+                      {selectedQuestionForAction.question_text}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
+                  <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>سبب الرفض *</Text>
+                  <TextInput
+                    style={[styles.formTextArea, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, minHeight: isTablet ? 140 : 120, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
+                    placeholder="أدخل سبب الرفض"
+                    placeholderTextColor={colors.secondary}
+                    value={rejectionReason}
+                    onChangeText={setRejectionReason}
+                    multiline
+                  />
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={[styles.modalFooter, { borderTopColor: colors.cardBorder, padding: isTablet ? 24 : 20, gap: isTablet ? 16 : 12 }]}>
+              <TouchableOpacity
+                onPress={() => {
+                  setRejectModalVisible(false);
+                  setRejectionReason('');
+                }}
+                style={[styles.modalButton, styles.modalButtonCancel, { borderColor: colors.cardBorder, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12 }]}
+              >
+                <Text style={[styles.modalButtonText, { color: colors.text, fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>إلغاء</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleRejectQuestion}
+                disabled={rejectingQuestion || !rejectionReason.trim()}
+                style={[
+                  styles.modalButton,
+                  styles.modalButtonSave,
+                  { backgroundColor: colors.error, opacity: !rejectionReason.trim() ? 0.5 : 1, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12 },
+                ]}
+              >
+                {rejectingQuestion ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={[styles.modalButtonText, { color: '#FFFFFF', fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>رفض السؤال</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </LinearGradient>
+        </View>
+      </Modal>
+
+      {/* Legacy Placeholders */}
       {/* Image Choices Question Modal */}
-      <Modal
-        visible={imageChoicesModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setImageChoicesModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <LinearGradient
-            colors={colorScheme === 'dark' ? [colors.cardBackground, colors.surface] : ['#FFFFFF', '#F8FAFC']}
-            style={[styles.modalContent, { borderColor: colors.cardBorder, maxWidth: responsiveValues.modalMaxWidth, maxHeight: responsiveValues.modalMaxHeight }]}
-          >
-            <View style={[styles.modalHeader, { borderBottomColor: colors.cardBorder, padding: isTablet ? 24 : 20 }]}>
-              <Text style={[styles.modalTitle, { color: colors.text, fontSize: isTablet ? 24 : isSmallPhone ? 18 : 20 }]}>إضافة سؤال باختيارات صور</Text>
-              <TouchableOpacity onPress={() => setImageChoicesModalVisible(false)}>
-                <MaterialIcons name="close" size={isTablet ? 28 : isSmallPhone ? 22 : 24} color={colors.secondary} />
-              </TouchableOpacity>
-            </View>
 
-            <ScrollView style={[styles.modalScrollView, { maxHeight: isTablet ? 600 : 500 }]} showsVerticalScrollIndicator={false}>
-              <View style={[styles.modalBody, { padding: isTablet ? 24 : 20 }]}>
-                <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
-                  <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>نص السؤال *</Text>
-                  <TextInput
-                    style={[styles.formInput, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
-                    placeholder="أدخل نص السؤال"
-                    placeholderTextColor={colors.secondary}
-                    value={imageChoicesForm.question_text}
-                    onChangeText={(text) => setImageChoicesForm({ ...imageChoicesForm, question_text: text })}
-                    multiline
-                  />
-                </View>
-
-                <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
-                  <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>صور الخيارات * (4 صور)</Text>
-                  <View style={[styles.imageChoicesGrid, { gap: isTablet ? 16 : 12 }]}>
-                    {[0, 1, 2, 3].map((index) => (
-                      <View key={index} style={[styles.imageChoiceItem, { width: responsiveValues.imageChoiceWidth }]}>
-                        <TouchableOpacity
-                          style={[styles.imageChoiceButton, { backgroundColor: colors.surfaceVariant + '40', borderColor: colors.cardBorder, height: responsiveValues.imageChoiceHeight, borderRadius: isTablet ? 14 : 12 }]}
-                          onPress={() => pickImageChoice(index)}
-                        >
-                          {imageChoicesOptions[index] ? (
-                            <Image source={{ uri: imageChoicesOptions[index].uri }} style={styles.imageChoicePreview} contentFit="cover" />
-                          ) : (
-                            <View style={styles.imageChoicePlaceholder}>
-                              <MaterialIcons name="add-photo-alternate" size={isTablet ? 40 : isSmallPhone ? 28 : 32} color={colors.secondary} />
-                              <Text style={[styles.imageChoicePlaceholderText, { color: colors.secondary, fontSize: isTablet ? 20 : isSmallPhone ? 14 : 16 }]}>
-                                {String.fromCharCode(65 + index)}
-                              </Text>
-                            </View>
-                          )}
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[styles.correctAnswerButton, { backgroundColor: imageChoicesForm.correct_answer_index === index ? colors.success : colors.surfaceVariant + '40', borderColor: imageChoicesForm.correct_answer_index === index ? colors.success : colors.cardBorder, width: isTablet ? 40 : isSmallPhone ? 32 : 36, height: isTablet ? 40 : isSmallPhone ? 32 : 36, position: 'absolute', bottom: isTablet ? 8 : 6, right: isTablet ? 8 : 6 }]}
-                          onPress={() => setImageChoicesForm({ ...imageChoicesForm, correct_answer_index: index })}
-                        >
-                          <MaterialIcons
-                            name={imageChoicesForm.correct_answer_index === index ? 'check-circle' : 'radio-button-unchecked'}
-                            size={isTablet ? 20 : isSmallPhone ? 14 : 16}
-                            color={imageChoicesForm.correct_answer_index === index ? '#FFFFFF' : colors.secondary}
-                          />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-
-                <View style={[styles.formGroup, { marginBottom: isTablet ? 24 : 20 }]}>
-                  <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>التوضيح</Text>
-                  <TextInput
-                    style={[styles.formTextArea, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, minHeight: isTablet ? 120 : 100, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
-                    placeholder="أدخل توضيح الإجابة (اختياري)"
-                    placeholderTextColor={colors.secondary}
-                    value={imageChoicesForm.explanation}
-                    onChangeText={(text) => setImageChoicesForm({ ...imageChoicesForm, explanation: text })}
-                    multiline
-                    numberOfLines={3}
-                  />
-                </View>
-
-                <View style={[styles.formRow, { gap: isTablet ? 16 : 12 }]}>
-                  <View style={[styles.formGroup, { flex: 1 }]}>
-                    <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>مستوى الصعوبة</Text>
-                    <View style={[styles.difficultyButtons, { gap: isTablet ? 10 : 8 }]}>
-                      {['easy', 'medium', 'hard'].map((level) => (
-                        <TouchableOpacity
-                          key={level}
-                          style={[
-                            styles.difficultyButton,
-                            {
-                              backgroundColor: imageChoicesForm.difficulty_level === level ? getDifficultyColor(level) : colors.surfaceVariant + '40',
-                              borderColor: imageChoicesForm.difficulty_level === level ? getDifficultyColor(level) : colors.cardBorder,
-                              paddingVertical: isTablet ? 12 : 10,
-                              borderRadius: isTablet ? 12 : 10,
-                            },
-                          ]}
-                          onPress={() => setImageChoicesForm({ ...imageChoicesForm, difficulty_level: level as any })}
-                        >
-                          <Text
-                            style={[
-                              styles.difficultyButtonText,
-                              { color: imageChoicesForm.difficulty_level === level ? '#FFFFFF' : colors.text, fontSize: isTablet ? 14 : isSmallPhone ? 11 : 13 },
-                            ]}
-                          >
-                            {getDifficultyText(level)}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </View>
-                  <View style={[styles.formGroup, { flex: 1 }]}>
-                    <Text style={[styles.formLabel, { color: colors.text, fontSize: isTablet ? 16 : isSmallPhone ? 13 : 14, marginBottom: isTablet ? 10 : 8 }]}>النقاط</Text>
-                    <TextInput
-                      style={[styles.formInput, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, color: colors.text, paddingHorizontal: isTablet ? 20 : 16, paddingVertical: isTablet ? 16 : 12, fontSize: isTablet ? 17 : isSmallPhone ? 14 : 15, borderRadius: isTablet ? 14 : 12 }]}
-                      placeholder="1"
-                      placeholderTextColor={colors.secondary}
-                      value={imageChoicesForm.points.toString()}
-                      onChangeText={(text) => setImageChoicesForm({ ...imageChoicesForm, points: parseInt(text) || 1 })}
-                      keyboardType="numeric"
-                    />
-                  </View>
-                </View>
-              </View>
-            </ScrollView>
-
-            <View style={[styles.modalFooter, { borderTopColor: colors.cardBorder, padding: isTablet ? 24 : 20, gap: isTablet ? 16 : 12 }]}>
-              <TouchableOpacity
-                onPress={() => {
-                  setImageChoicesModalVisible(false);
-                  setImageChoicesForm({
-                    question_text: '',
-                    correct_answer_index: 0,
-                    explanation: '',
-                    difficulty_level: 'medium',
-                    points: 1,
-                  });
-                  setImageChoicesOptions([]);
-                }}
-                style={[styles.modalButton, styles.modalButtonCancel, { borderColor: colors.cardBorder, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12 }]}
-              >
-                <Text style={[styles.modalButtonText, { color: colors.text, fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>إلغاء</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleImageChoicesSubmit}
-                disabled={imageChoicesLoading || !imageChoicesForm.question_text.trim() || imageChoicesOptions.length !== 4}
-                style={[
-                  styles.modalButton,
-                  styles.modalButtonSave,
-                  { backgroundColor: colors.warning, opacity: !imageChoicesForm.question_text.trim() || imageChoicesOptions.length !== 4 ? 0.5 : 1, paddingVertical: isTablet ? 18 : 14, borderRadius: isTablet ? 14 : 12 },
-                ]}
-              >
-                {imageChoicesLoading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={[styles.modalButtonText, { color: '#FFFFFF', fontSize: isTablet ? 18 : isSmallPhone ? 14 : 16 }]}>إضافة السؤال</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </LinearGradient>
-        </View>
-      </Modal>
 
       {/* Add Media Modal */}
       <Modal
@@ -1641,7 +1339,7 @@ export default function LessonQuestionsScreen() {
           </LinearGradient>
         </View>
       </Modal>
-    </LinearGradient>
+    </LinearGradient >
   );
 }
 
@@ -1733,7 +1431,7 @@ const styles = StyleSheet.create({
   headerContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+
   },
   headerIconWrapper: {
     borderRadius: 10,

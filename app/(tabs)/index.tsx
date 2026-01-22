@@ -1,9 +1,11 @@
 import { AdminDashboardSection } from '@/components/admin-dashboard-section';
+import { EducationalServices } from '@/components/educational-services';
 import { HeroSection } from '@/components/hero-section';
 import { MyCoursesSection } from '@/components/my-courses-section';
 import { MyTeachersSection } from '@/components/my-teachers-section';
 import { QuickLinksSection } from '@/components/quick-links-section';
 import { StudentPointsCard } from '@/components/student-points-card';
+import { WhyChooseUs } from '@/components/why-choose-us';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { setScrollProgress } from '@/utils/scroll-progress';
@@ -29,9 +31,9 @@ export default function HomeScreen() {
         const user = await storage.getItem('user');
         const token = await storage.getItem('token');
         const hasUser = !!(user && token);
-        
+
         setIsLoggedIn(hasUser);
-        
+
         // Check user role
         if (hasUser && user) {
           try {
@@ -43,7 +45,7 @@ export default function HomeScreen() {
         } else {
           setUserRole(null);
         }
-        
+
         setIsChecking(false);
       } catch (error) {
         setIsLoggedIn(false);
@@ -51,7 +53,7 @@ export default function HomeScreen() {
         setIsChecking(false);
       }
     };
-    
+
     checkUserStatus();
   }, []); // Run only once on mount
 
@@ -78,19 +80,25 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} >
-      <ScrollView 
+      <ScrollView
         style={[styles.scrollView, { backgroundColor: colors.background }]}
         contentContainerStyle={[styles.scrollContent, { backgroundColor: colors.background }]}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
       >
-        {!isLoggedIn && <HeroSection />}
+        {!isLoggedIn && (
+          <>
+            <HeroSection />
+            <EducationalServices />
+            <WhyChooseUs />
+          </>
+        )}
         {isLoggedIn && userRole === 'admin' && (
           <AdminDashboardSection />
         )}
         {isLoggedIn && userRole === 'teacher' && (
-          < TeacherHomeScreen/>
+          < TeacherHomeScreen />
         )}
         {isLoggedIn && userRole !== 'admin' && userRole !== 'teacher' && (
           <>

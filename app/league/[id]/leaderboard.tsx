@@ -1,10 +1,12 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import storage from '@/utils/storage';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     ScrollView,
@@ -25,6 +27,7 @@ interface LeaderboardResponse {
         student_id: number;
         student_name: string;
         student_avatar?: string | null;
+        avatar?: string | null; // Added fallback
         total_score: string;
         submissions_count: string;
     }>;
@@ -33,6 +36,7 @@ interface LeaderboardResponse {
         student_id: number;
         student_name: string;
         student_avatar?: string | null;
+        avatar?: string | null; // Added fallback
         total_score: string;
         submissions_count: string;
     };
@@ -51,6 +55,10 @@ export const options = {
 export default function LeaderboardScreen() {
     const router = useRouter();
     const { id } = useLocalSearchParams<{ id: string }>();
+    const colorScheme = useColorScheme();
+    const colors = Colors[colorScheme];
+    const styles = useMemo(() => createStyles(colors, colorScheme), [colors, colorScheme]);
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [leaderboard, setLeaderboard] = useState<Array<{
@@ -79,42 +87,42 @@ export default function LeaderboardScreen() {
 
     const fetchLeaderboard = async () => {
         if (!id) return;
-        
+
         try {
             setLoading(true);
             setError(null);
             const token = await storage.getItem('token');
-            
+
             const response = await baseUrl.get<LeaderboardResponse>(`/api/leagues/${id}/leaderboard`, {
                 headers: token ? { Authorization: `Bearer ${token}` } : {}
             });
 
             const responseData = response.data;
-            
+
             // Extract and normalize leaderboard array (convert strings to numbers)
-            const leaderboardArray = Array.isArray(responseData?.leaderboard) 
+            const leaderboardArray = Array.isArray(responseData?.leaderboard)
                 ? responseData.leaderboard.map((item) => ({
-                        rank: typeof item.rank === 'string' ? parseInt(item.rank, 10) : Number(item.rank) || 0,
-                        student_id: typeof item.student_id === 'string' ? parseInt(item.student_id, 10) : Number(item.student_id) || 0,
-                        student_name: item.student_name || '',
-                        student_avatar: item.student_avatar || null,
-                        total_score: typeof item.total_score === 'string' ? parseInt(item.total_score, 10) : Number(item.total_score) || 0,
-                        submissions_count: typeof item.submissions_count === 'string' ? parseInt(item.submissions_count, 10) : Number(item.submissions_count) || 0,
-                    }))
+                    rank: typeof item.rank === 'string' ? parseInt(item.rank, 10) : Number(item.rank) || 0,
+                    student_id: typeof item.student_id === 'string' ? parseInt(item.student_id, 10) : Number(item.student_id) || 0,
+                    student_name: item.student_name || '',
+                    student_avatar: item.student_avatar || item.avatar || null, // Check both
+                    total_score: typeof item.total_score === 'string' ? parseInt(item.total_score, 10) : Number(item.total_score) || 0,
+                    submissions_count: typeof item.submissions_count === 'string' ? parseInt(item.submissions_count, 10) : Number(item.submissions_count) || 0,
+                }))
                 : [];
-            
+
             // Extract and normalize my_rank (convert strings to numbers)
-            const myRankData = responseData?.my_rank && 
-                             typeof responseData.my_rank === 'object' && 
-                             responseData.my_rank.rank !== undefined
+            const myRankData = responseData?.my_rank &&
+                typeof responseData.my_rank === 'object' &&
+                responseData.my_rank.rank !== undefined
                 ? {
-                        rank: typeof responseData.my_rank.rank === 'string' ? parseInt(responseData.my_rank.rank, 10) : Number(responseData.my_rank.rank) || 0,
-                        student_id: typeof responseData.my_rank.student_id === 'string' ? parseInt(responseData.my_rank.student_id, 10) : Number(responseData.my_rank.student_id) || 0,
-                        student_name: responseData.my_rank.student_name || '',
-                        student_avatar: responseData.my_rank.student_avatar || null,
-                        total_score: typeof responseData.my_rank.total_score === 'string' ? parseInt(responseData.my_rank.total_score, 10) : Number(responseData.my_rank.total_score) || 0,
-                        submissions_count: typeof responseData.my_rank.submissions_count === 'string' ? parseInt(responseData.my_rank.submissions_count, 10) : Number(responseData.my_rank.submissions_count) || 0,
-                    }
+                    rank: typeof responseData.my_rank.rank === 'string' ? parseInt(responseData.my_rank.rank, 10) : Number(responseData.my_rank.rank) || 0,
+                    student_id: typeof responseData.my_rank.student_id === 'string' ? parseInt(responseData.my_rank.student_id, 10) : Number(responseData.my_rank.student_id) || 0,
+                    student_name: responseData.my_rank.student_name || '',
+                    student_avatar: responseData.my_rank.student_avatar || responseData.my_rank.avatar || null, // Check both
+                    total_score: typeof responseData.my_rank.total_score === 'string' ? parseInt(responseData.my_rank.total_score, 10) : Number(responseData.my_rank.total_score) || 0,
+                    submissions_count: typeof responseData.my_rank.submissions_count === 'string' ? parseInt(responseData.my_rank.submissions_count, 10) : Number(responseData.my_rank.submissions_count) || 0,
+                }
                 : null;
 
             // Update state
@@ -125,7 +133,7 @@ export default function LeaderboardScreen() {
             }
         } catch (err: any) {
             console.error('Error fetching leaderboard:', err);
-            
+
             if (err.response?.status === 403) {
                 setError('غير مصرح لك بعرض الترتيب');
             } else if (err.response?.data?.message) {
@@ -142,7 +150,7 @@ export default function LeaderboardScreen() {
         return (
             <View style={styles.container}>
                 <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color="#F59E0B" />
+                    <ActivityIndicator size="large" color={colors.warning} />
                     <Text style={styles.loadingText}>جاري تحميل الترتيب...</Text>
                 </View>
             </View>
@@ -153,10 +161,10 @@ export default function LeaderboardScreen() {
         return (
             <View style={styles.container}>
                 <View style={styles.errorContainer}>
-                    <MaterialIcons name="error-outline" size={64} color="#EF4444" />
+                    <MaterialIcons name="error-outline" size={64} color={colors.error} />
                     <Text style={styles.errorTitle}>حدث خطأ</Text>
                     <Text style={styles.errorText}>{error}</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.retryButton}
                         onPress={fetchLeaderboard}
                         activeOpacity={0.8}
@@ -172,30 +180,9 @@ export default function LeaderboardScreen() {
     return (
         <View style={styles.container}>
             {/* Header Section */}
-            <View style={styles.headerSection}>
-                <TouchableOpacity 
-                    style={styles.backButton}
-                    onPress={() => router.back()}
-                    activeOpacity={0.7}
-                >
-                    <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-                </TouchableOpacity>
-                <View style={styles.headerContent}>
-                    <View style={styles.headerIconContainer}>
-                        <MaterialIcons name="emoji-events" size={32} color="#F59E0B" />
-                    </View>
-                    <View style={styles.headerTextContainer}>
-                        <Text style={styles.headerTitle}>ترتيب الطلاب</Text>
-                        {league && (
-                            <Text style={styles.headerSubtitle} numberOfLines={1}>
-                                {league.name}
-                            </Text>
-                        )}
-                    </View>
-                </View>
-            </View>
 
-            <ScrollView 
+
+            <ScrollView
                 style={styles.scrollView}
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
@@ -203,7 +190,7 @@ export default function LeaderboardScreen() {
                 {!Array.isArray(leaderboard) || leaderboard.length === 0 ? (
                     <View style={styles.emptyContainer}>
                         <View style={styles.emptyIcon}>
-                            <MaterialIcons name="emoji-events" size={64} color="#CBD5E1" />
+                            <MaterialIcons name="emoji-events" size={64} color={colors.icon} />
                         </View>
                         <Text style={styles.emptyTitle}>لا يوجد ترتيب حالياً</Text>
                         <Text style={styles.emptyText}>
@@ -216,7 +203,7 @@ export default function LeaderboardScreen() {
                         {myRank && (
                             <View style={styles.myRankCard}>
                                 <View style={styles.myRankHeader}>
-                                    <MaterialIcons name="person" size={24} color="#3B82F6" />
+                                    <MaterialIcons name="person" size={24} color={colors.primary} />
                                     <Text style={styles.myRankTitle}>ترتيبك</Text>
                                 </View>
                                 <View style={styles.myRankContent}>
@@ -233,7 +220,7 @@ export default function LeaderboardScreen() {
                                                 />
                                             ) : (
                                                 <View style={styles.myRankAvatarPlaceholder}>
-                                                    <MaterialIcons name="person" size={24} color="#3B82F6" />
+                                                    <MaterialIcons name="person" size={24} color={colors.primary} />
                                                 </View>
                                             )}
                                             <View style={styles.myRankDetails}>
@@ -245,7 +232,7 @@ export default function LeaderboardScreen() {
                                         </View>
                                     </View>
                                     <View style={styles.myRankScore}>
-                                        <MaterialIcons name="star" size={20} color="#F59E0B" />
+                                        <MaterialIcons name="star" size={20} color={colors.warning} />
                                         <Text style={styles.myRankScoreText}>{myRank.total_score}</Text>
                                     </View>
                                 </View>
@@ -256,7 +243,7 @@ export default function LeaderboardScreen() {
                         {leaderboard.length >= 3 && (
                             <View style={styles.podiumSection}>
                                 <View style={styles.podiumTitleContainer}>
-                                    <MaterialIcons name="workspace-premium" size={24} color="#F59E0B" />
+                                    <MaterialIcons name="workspace-premium" size={24} color={colors.warning} />
                                     <Text style={styles.podiumTitle}>المراكز الأولى</Text>
                                 </View>
                                 <View style={styles.podiumContainer}>
@@ -265,54 +252,66 @@ export default function LeaderboardScreen() {
                                         const actualIndex = podiumOrder[index];
                                         const isFirst = actualIndex === 0;
                                         const isSecond = actualIndex === 1;
-                                        const isThird = actualIndex === 2;
-                                        
+                                        // const isThird = actualIndex === 2;
+
+                                        const gradientColors = isFirst
+                                            ? ['#FFD700', '#FDB931'] // Gold
+                                            : isSecond
+                                                ? ['#E5E7EB', '#CBD5E1'] // Silver
+                                                : ['#EDB380', '#DFA064']; // Bronze
+
                                         return (
-                                            <View key={`podium-${student.student_id}-${student.rank}`} style={[styles.podiumItem, isFirst && styles.podiumItemFirst]}>
-                                                <View style={[styles.podiumRank, isFirst && styles.podiumRankFirst]}>
-                                                    {isFirst ? (
-                                                        <View style={styles.podiumCrown}>
-                                                            <MaterialIcons 
-                                                                name="emoji-events" 
-                                                                size={36} 
-                                                                color="#F59E0B" 
+                                            <View key={`podium-${student.student_id}-${student.rank}`} style={[styles.podiumColumn, isFirst && styles.podiumColumnFirst]}>
+
+                                                {/* Rank Badge */}
+                                                <View style={[styles.podiumRankBadge, { backgroundColor: gradientColors[0], borderColor: gradientColors[1] }]}>
+                                                    <Text style={[styles.podiumRankText, { color: isFirst ? '#78350F' : '#334155' }]}>
+                                                        {student.rank}
+                                                    </Text>
+                                                </View>
+
+                                                <LinearGradient
+                                                    colors={gradientColors as any}
+                                                    style={[styles.podiumCard, isFirst && styles.podiumCardFirst]}
+                                                    start={{ x: 0, y: 0 }}
+                                                    end={{ x: 1, y: 1 }}
+                                                >
+                                                    {/* Avatar */}
+                                                    <View style={styles.podiumAvatarContainer}>
+                                                        {student.student_avatar ? (
+                                                            <Image
+                                                                source={{ uri: student.student_avatar }}
+                                                                style={styles.podiumAvatar}
+                                                                contentFit="cover"
+                                                                transition={500}
                                                             />
-                                                        </View>
-                                                    ) : (
-                                                        <MaterialIcons 
-                                                            name="emoji-events" 
-                                                            size={24} 
-                                                            color={isSecond ? "#C0C0C0" : "#CD7F32"} 
-                                                        />
-                                                    )}
-                                                    <Text style={[styles.podiumRankText, isFirst && styles.podiumRankTextFirst]}>
-                                                        #{student.rank}
-                                                    </Text>
-                                                </View>
-                                                {student.student_avatar ? (
-                                                    <Image
-                                                        source={{ uri: student.student_avatar }}
-                                                        style={[styles.podiumAvatar, isFirst && styles.podiumAvatarFirst]}
-                                                        contentFit="cover"
-                                                    />
-                                                ) : (
-                                                    <View style={[styles.podiumAvatarPlaceholder, isFirst && styles.podiumAvatarPlaceholderFirst]}>
-                                                        <MaterialIcons 
-                                                            name="person" 
-                                                            size={isFirst ? 32 : 24} 
-                                                            color="#3B82F6" 
-                                                        />
+                                                        ) : (
+                                                            <View style={[styles.podiumAvatarPlaceholder, { backgroundColor: 'rgba(255,255,255,0.5)' }]}>
+                                                                <MaterialIcons
+                                                                    name="person"
+                                                                    size={32}
+                                                                    color="#FFFFFF"
+                                                                />
+                                                            </View>
+                                                        )}
+                                                        {isFirst && (
+                                                            <View style={styles.crownIcon}>
+                                                                <MaterialIcons name="emoji-events" size={24} color={colors.warning} />
+                                                            </View>
+                                                        )}
                                                     </View>
-                                                )}
-                                                <Text style={[styles.podiumName, isFirst && styles.podiumNameFirst]} numberOfLines={1}>
-                                                    {student.student_name || 'طالب'}
-                                                </Text>
-                                                <View style={[styles.podiumScore, isFirst && styles.podiumScoreFirst]}>
-                                                    <MaterialIcons name="star" size={isFirst ? 18 : 16} color="#F59E0B" />
-                                                    <Text style={[styles.podiumScoreText, isFirst && styles.podiumScoreTextFirst]}>
-                                                        {student.total_score || 0}
+
+                                                    <Text style={[styles.podiumName, { color: isFirst ? '#78350F' : '#1E293B' }]} numberOfLines={1}>
+                                                        {student.student_name || 'طالب'}
                                                     </Text>
-                                                </View>
+
+                                                    <View style={[styles.podiumScoreBadge, { backgroundColor: 'rgba(255,255,255,0.3)' }]}>
+                                                        <Text style={[styles.podiumScoreText, { color: isFirst ? '#78350F' : '#334155' }]}>
+                                                            {student.total_score}
+                                                        </Text>
+                                                        <MaterialIcons name="star" size={12} color={isFirst ? '#78350F' : '#334155'} />
+                                                    </View>
+                                                </LinearGradient>
                                             </View>
                                         );
                                     })}
@@ -323,7 +322,7 @@ export default function LeaderboardScreen() {
                         {/* All Students List Header */}
                         {leaderboard.length > 0 && (
                             <View style={styles.listHeaderContainer}>
-                                <MaterialIcons name="list" size={20} color="#64748B" />
+                                <MaterialIcons name="list" size={20} color={colors.secondary} />
                                 <Text style={styles.listHeaderTitle}>جميع المتسابقين</Text>
                             </View>
                         )}
@@ -358,7 +357,7 @@ export default function LeaderboardScreen() {
                                             />
                                         ) : (
                                             <View style={styles.leaderboardAvatarPlaceholder}>
-                                                <MaterialIcons name="person" size={20} color="#3B82F6" />
+                                                <MaterialIcons name="person" size={20} color={colors.primary} />
                                             </View>
                                         )}
                                         <View style={styles.leaderboardInfo}>
@@ -371,7 +370,7 @@ export default function LeaderboardScreen() {
                                         </View>
                                     </View>
                                     <View style={styles.leaderboardScore}>
-                                        <MaterialIcons name="star" size={18} color="#F59E0B" />
+                                        <MaterialIcons name="star" size={18} color={colors.warning} />
                                         <Text style={styles.leaderboardScoreText}>{student.total_score || 0}</Text>
                                     </View>
                                 </View>
@@ -383,19 +382,19 @@ export default function LeaderboardScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: typeof Colors.light, theme: 'light' | 'dark') => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#F8FAFC',
+        backgroundColor: colors.surface,
     },
     headerSection: {
-        backgroundColor: '#F59E0B',
+        backgroundColor: colors.warning,
         paddingTop: 12,
         paddingBottom: 20,
         paddingHorizontal: 20,
         borderBottomLeftRadius: 24,
         borderBottomRightRadius: 24,
-        shadowColor: '#F59E0B',
+        shadowColor: colors.warning,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 12,
@@ -454,7 +453,7 @@ const styles = StyleSheet.create({
     loadingText: {
         marginTop: 12,
         fontSize: 16,
-        color: '#64748B',
+        color: colors.secondary,
         fontFamily: Fonts?.arabic || undefined,
     },
     errorContainer: {
@@ -467,14 +466,14 @@ const styles = StyleSheet.create({
     errorTitle: {
         fontSize: 24,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: colors.text,
         marginTop: 16,
         marginBottom: 8,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     errorText: {
         fontSize: 16,
-        color: '#64748B',
+        color: colors.secondary,
         textAlign: 'center',
         marginBottom: 24,
         lineHeight: 24,
@@ -483,7 +482,7 @@ const styles = StyleSheet.create({
     retryButton: {
         flexDirection: 'row-reverse',
         alignItems: 'center',
-        backgroundColor: '#3B82F6',
+        backgroundColor: colors.primary,
         paddingVertical: 12,
         paddingHorizontal: 24,
         borderRadius: 12,
@@ -504,7 +503,7 @@ const styles = StyleSheet.create({
         width: 120,
         height: 120,
         borderRadius: 60,
-        backgroundColor: '#F1F5F9',
+        backgroundColor: theme === 'dark' ? colors.surfaceVariant : '#F1F5F9',
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 20,
@@ -512,13 +511,13 @@ const styles = StyleSheet.create({
     emptyTitle: {
         fontSize: 20,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: colors.text,
         marginBottom: 8,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     emptyText: {
         fontSize: 14,
-        color: '#64748B',
+        color: colors.secondary,
         textAlign: 'center',
         fontFamily: Fonts?.arabic || undefined,
     },
@@ -526,12 +525,12 @@ const styles = StyleSheet.create({
         gap: 16,
     },
     myRankCard: {
-        backgroundColor: '#EFF6FF',
+        backgroundColor: theme === 'dark' ? colors.surfaceVariant : '#EFF6FF',
         borderRadius: 24,
         padding: 24,
         borderWidth: 2,
-        borderColor: '#3B82F6',
-        shadowColor: '#3B82F6',
+        borderColor: colors.primary,
+        shadowColor: colors.primary,
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.25,
         shadowRadius: 16,
@@ -547,7 +546,7 @@ const styles = StyleSheet.create({
     myRankTitle: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#1E40AF',
+        color: colors.primary,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     myRankContent: {
@@ -562,13 +561,13 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     myRankNumberBadge: {
-        backgroundColor: '#3B82F6',
+        backgroundColor: colors.primary,
         borderRadius: 14,
         paddingHorizontal: 14,
         paddingVertical: 10,
         minWidth: 56,
         alignItems: 'center',
-        shadowColor: '#3B82F6',
+        shadowColor: colors.primary,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.3,
         shadowRadius: 4,
@@ -591,17 +590,17 @@ const styles = StyleSheet.create({
         height: 50,
         borderRadius: 25,
         borderWidth: 2,
-        borderColor: '#3B82F6',
+        borderColor: colors.primary,
     },
     myRankAvatarPlaceholder: {
         width: 50,
         height: 50,
         borderRadius: 25,
-        backgroundColor: '#DBEAFE',
+        backgroundColor: theme === 'dark' ? colors.cardBackground : '#DBEAFE',
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 2,
-        borderColor: '#3B82F6',
+        borderColor: colors.primary,
     },
     myRankDetails: {
         flex: 1,
@@ -609,24 +608,24 @@ const styles = StyleSheet.create({
     myRankName: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: colors.text,
         marginBottom: 4,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     myRankSubmissions: {
         fontSize: 13,
-        color: '#64748B',
+        color: colors.secondary,
         fontFamily: Fonts?.arabic || undefined,
     },
     myRankScore: {
         flexDirection: 'row-reverse',
         alignItems: 'center',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: colors.cardBackground,
         paddingHorizontal: 18,
         paddingVertical: 12,
         borderRadius: 14,
         gap: 8,
-        shadowColor: '#F59E0B',
+        shadowColor: colors.warning,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.15,
         shadowRadius: 4,
@@ -635,146 +634,137 @@ const styles = StyleSheet.create({
     myRankScoreText: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#F59E0B',
+        color: colors.warning,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     podiumSection: {
         marginBottom: 24,
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        padding: 20,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.1,
-        shadowRadius: 12,
-        elevation: 6,
+        marginTop: 10,
+        backgroundColor: 'transparent',
+        paddingHorizontal: 0,
     },
     podiumTitleContainer: {
         flexDirection: 'row-reverse',
         alignItems: 'center',
         gap: 8,
         marginBottom: 20,
-        paddingBottom: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: '#E2E8F0',
+        paddingHorizontal: 20,
     },
     podiumTitle: {
-        fontSize: 18,
+        fontSize: 20,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: colors.text,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     podiumContainer: {
         flexDirection: 'row-reverse',
-        justifyContent: 'space-around',
+        justifyContent: 'center',
         alignItems: 'flex-end',
-        paddingHorizontal: 8,
-    },
-    podiumItem: {
-        flex: 1,
-        alignItems: 'center',
-        gap: 10,
-        paddingVertical: 12,
-        paddingHorizontal: 8,
-        borderRadius: 16,
-    },
-    podiumItemFirst: {
-        backgroundColor: '#FEF3C7',
-        paddingVertical: 16,
+        gap: 12,
         paddingHorizontal: 12,
     },
-    podiumRank: {
+    podiumColumn: {
         alignItems: 'center',
-        gap: 6,
-        marginBottom: 4,
+        width: '30%',
     },
-    podiumRankFirst: {
-        marginBottom: 12,
+    podiumColumnFirst: {
+        width: '34%',
+        marginBottom: 10,
     },
-    podiumCrown: {
-        width: 48,
-        height: 48,
+    podiumCard: {
+        width: '100%',
+        alignItems: 'center',
+        paddingVertical: 16,
+        paddingHorizontal: 8,
+        borderRadius: 20,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+        elevation: 6,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.4)',
+    },
+    podiumCardFirst: {
+        paddingVertical: 24,
+        paddingHorizontal: 10,
         borderRadius: 24,
-        backgroundColor: '#FEF3C7',
+        transform: [{ scale: 1.05 }],
+        zIndex: 10,
+        elevation: 10,
+    },
+    podiumRankBadge: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
         justifyContent: 'center',
         alignItems: 'center',
+        marginBottom: -14, // Overlap with card
+        zIndex: 20,
         borderWidth: 2,
-        borderColor: '#F59E0B',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 3,
+        elevation: 4,
     },
     podiumRankText: {
         fontSize: 14,
         fontWeight: 'bold',
-        color: '#64748B',
         fontFamily: Fonts?.arabicBold || undefined,
     },
-    podiumRankTextFirst: {
-        fontSize: 18,
-        color: '#F59E0B',
+    podiumAvatarContainer: {
+        position: 'relative',
+        marginBottom: 8,
+        marginTop: 8,
     },
     podiumAvatar: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        borderWidth: 3,
-        borderColor: '#E2E8F0',
-    },
-    podiumAvatarFirst: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
-        borderWidth: 4,
-        borderColor: '#F59E0B',
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        borderWidth: 2,
+        borderColor: 'rgba(255,255,255,0.8)',
     },
     podiumAvatarPlaceholder: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: '#DBEAFE',
+        width: 56,
+        height: 56,
+        borderRadius: 28,
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 3,
-        borderColor: '#E2E8F0',
+        borderWidth: 2,
+        borderColor: 'rgba(255,255,255,0.8)',
     },
-    podiumAvatarPlaceholderFirst: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
-        borderWidth: 4,
-        borderColor: '#F59E0B',
+    crownIcon: {
+        position: 'absolute',
+        top: -18,
+        right: -8,
+        backgroundColor: colors.cardBackground,
+        borderRadius: 12,
+        padding: 2,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.1,
+        shadowRadius: 2,
     },
     podiumName: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: '#0F172A',
-        textAlign: 'center',
-        fontFamily: Fonts?.arabicSemiBold || undefined,
-    },
-    podiumNameFirst: {
-        fontSize: 15,
+        fontSize: 12,
         fontWeight: 'bold',
+        textAlign: 'center',
+        marginBottom: 6,
+        fontFamily: Fonts?.arabicBold || undefined,
     },
-    podiumScore: {
-        flexDirection: 'row-reverse',
+    podiumScoreBadge: {
+        flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        backgroundColor: '#FEF3C7',
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 12,
-        marginTop: 4,
-    },
-    podiumScoreFirst: {
-        backgroundColor: '#FDE68A',
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-    },
-    podiumScoreTextFirst: {
-        fontSize: 16,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 10,
+        gap: 4,
     },
     podiumScoreText: {
-        fontSize: 14,
-        fontWeight: 'bold',
-        color: '#F59E0B',
+        fontSize: 12,
+        fontWeight: '800',
         fontFamily: Fonts?.arabicBold || undefined,
     },
     listHeaderContainer: {
@@ -788,18 +778,18 @@ const styles = StyleSheet.create({
     listHeaderTitle: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: colors.text,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     leaderboardItem: {
         flexDirection: 'row-reverse',
         justifyContent: 'space-between',
         alignItems: 'center',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: colors.cardBackground,
         borderRadius: 18,
         padding: 18,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: colors.cardBorder,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.08,
@@ -814,19 +804,19 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     leaderboardRankBadge: {
-        backgroundColor: '#F8FAFC',
+        backgroundColor: theme === 'dark' ? colors.surfaceVariant : '#F8FAFC',
         borderRadius: 12,
         paddingHorizontal: 12,
         paddingVertical: 8,
         minWidth: 44,
         alignItems: 'center',
         borderWidth: 1.5,
-        borderColor: '#E2E8F0',
+        borderColor: colors.cardBorder,
     },
     leaderboardRankText: {
         fontSize: 14,
         fontWeight: 'bold',
-        color: '#64748B',
+        color: colors.secondary,
         fontFamily: Fonts?.arabicBold || undefined,
     },
     leaderboardAvatar: {
@@ -834,17 +824,17 @@ const styles = StyleSheet.create({
         height: 44,
         borderRadius: 22,
         borderWidth: 2,
-        borderColor: '#E2E8F0',
+        borderColor: colors.cardBorder,
     },
     leaderboardAvatarPlaceholder: {
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#DBEAFE',
+        backgroundColor: theme === 'dark' ? colors.surfaceVariant : '#DBEAFE',
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 2,
-        borderColor: '#E2E8F0',
+        borderColor: colors.cardBorder,
     },
     leaderboardInfo: {
         flex: 1,
@@ -852,24 +842,24 @@ const styles = StyleSheet.create({
     leaderboardName: {
         fontSize: 15,
         fontWeight: '600',
-        color: '#0F172A',
+        color: colors.text,
         marginBottom: 4,
         fontFamily: Fonts?.arabicSemiBold || undefined,
     },
     leaderboardSubmissions: {
         fontSize: 12,
-        color: '#64748B',
+        color: colors.secondary,
         fontFamily: Fonts?.arabic || undefined,
     },
     leaderboardScore: {
         flexDirection: 'row-reverse',
         alignItems: 'center',
-        backgroundColor: '#FEF3C7',
+        backgroundColor: theme === 'dark' ? colors.surfaceVariant : '#FEF3C7',
         paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: 12,
         gap: 6,
-        shadowColor: '#F59E0B',
+        shadowColor: colors.warning,
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.1,
         shadowRadius: 2,
@@ -878,7 +868,7 @@ const styles = StyleSheet.create({
     leaderboardScoreText: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#F59E0B',
+        color: colors.warning,
         fontFamily: Fonts?.arabicBold || undefined,
     },
 });

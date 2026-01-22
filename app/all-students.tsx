@@ -7,17 +7,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Dimensions,
-    Modal,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -55,6 +55,11 @@ export default function AllStudentsScreen() {
   const [deviceResult, setDeviceResult] = useState<any>(null);
 
   const itemsPerPage = 12;
+
+  const copyToClipboard = async (text: string) => {
+    await Clipboard.setStringAsync(text);
+    Alert.alert('نسخ', 'تم نسخ النص بنجاح');
+  };
 
   const fetchStudents = useCallback(async () => {
     try {
@@ -230,7 +235,7 @@ export default function AllStudentsScreen() {
           {/* Animated Background Blobs */}
           <View style={[styles.loadingBlob, styles.loadingBlob1, { backgroundColor: colorScheme === 'dark' ? colors.primary + '15' : 'rgba(59,130,246,0.1)' }]} />
           <View style={[styles.loadingBlob, styles.loadingBlob2, { backgroundColor: colorScheme === 'dark' ? '#8B5CF6' + '15' : 'rgba(139,92,246,0.1)' }]} />
-          
+
           <LinearGradient
             colors={colorScheme === 'dark' ? [colors.cardBackground, colors.surface] : ['#FFFFFF', '#F8FAFC']}
             style={[styles.loadingCard, { borderColor: colors.cardBorder }]}
@@ -264,22 +269,7 @@ export default function AllStudentsScreen() {
     >
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Header */}
-        <View style={[styles.header, { backgroundColor: colors.cardBackground, borderBottomColor: colors.cardBorder }]}>
-          <View style={styles.headerContent}>
-            <LinearGradient
-              colors={[colors.primary + '20', colors.primary + '10']}
-              style={styles.headerIconWrapper}
-            >
-              <MaterialIcons name="people" size={28} color={colors.primary} />
-            </LinearGradient>
-            <View style={styles.headerTextWrapper}>
-              <Text style={[styles.headerTitle, { color: colors.text }]}>جميع الطلاب</Text>
-              <Text style={[styles.headerSubtitle, { color: colors.secondary }]}>
-                إدارة ومتابعة بيانات الطلاب
-              </Text>
-            </View>
-          </View>
-        </View>
+
 
         <ScrollView
           style={styles.scrollView}
@@ -323,7 +313,7 @@ export default function AllStudentsScreen() {
               <Text style={[styles.statValue, { color: colors.text }]}>{filteredStudents.length}</Text>
               <Text style={[styles.statLabel, { color: colors.secondary }]}>إجمالي الطلاب</Text>
             </LinearGradient>
-            
+
             <LinearGradient
               colors={colorScheme === 'dark' ? [colors.cardBackground, colors.surface] : ['#FFFFFF', '#F8FAFC']}
               style={[styles.statCard, { borderColor: colors.cardBorder }]}
@@ -378,7 +368,7 @@ export default function AllStudentsScreen() {
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
                     />
-                    
+
                     {/* Student Avatar */}
                     <View style={styles.studentAvatarContainer}>
                       <LinearGradient
@@ -898,90 +888,114 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   studentCard: {
-    borderRadius: 22,
-    borderWidth: 1.5,
-    padding: 18,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 16,
+    marginHorizontal: 4,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 6,
-    overflow: 'hidden',
-    position: 'relative',
-    marginBottom: 4,
-    minHeight: 280,
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+    overflow: 'visible', // Changed to visible for shadow
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  headerInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  idBadge: {
+    backgroundColor: 'rgba(107, 114, 128, 0.1)',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  idText: {
+    fontSize: 10,
+    color: '#6B7280',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#E5E7EB', // divider color
+    marginVertical: 12,
+    width: '100%',
   },
   studentCardGradient: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: 24,
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 20,
   },
   studentAvatarContainer: {
-    alignItems: 'center',
-    marginBottom: 12,
+    position: 'relative',
+    alignSelf: 'flex-start',
   },
   studentAvatarPlaceholder: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 3.5,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 5,
   },
   studentInfo: {
-    alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 16,
   },
   studentName: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
-    marginBottom: 6,
-    letterSpacing: 0.3,
+    marginBottom: 2,
+    textAlign: 'left',
   },
   studentId: {
     fontSize: 12,
     fontFamily: Fonts?.arabic || undefined,
-    opacity: 0.7,
-    fontWeight: '500',
+    opacity: 0.8,
+    textAlign: 'center',
   },
   studentDetails: {
-    gap: 6,
-    marginBottom: 14,
-    width: '100%',
+    gap: 10,
+    marginBottom: 16,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+  },
+  detailInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
   },
   detailRowContainer: {
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    backgroundColor: 'rgba(0,0,0,0.02)',
+    padding: 8,
     borderRadius: 10,
-    backgroundColor: 'transparent',
+  },
+  copyButton: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.05)',
   },
   detailIconWrapper: {
     width: 24,
     height: 24,
-    borderRadius: 6,
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 8,
   },
   detailText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontFamily: Fonts?.arabic || undefined,
     flex: 1,
-    fontWeight: '500',
+    textAlign: 'left',
   },
   actionButtons: {
     flexDirection: 'row',

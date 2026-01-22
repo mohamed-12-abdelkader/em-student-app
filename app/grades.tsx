@@ -24,7 +24,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 interface ExamGrade {
   exam_id: number;
   exam_title: string;
-  exam_type?: 'course' | 'lecture';
+  exam_type?: 'course' | 'lecture' | 'comprehensive' | 'course_exam';
   course_title?: string;
   total_grade?: number;
   student_grade?: number;
@@ -136,6 +136,16 @@ export default function GradesScreen() {
       ? isPassed ? 'verified' : 'cancel'
       : 'schedule';
 
+    const getExamTypeLabel = (type?: string) => {
+      switch (type) {
+        case 'comprehensive': return 'امتحان شامل';
+        case 'lecture': return 'امتحان محاضرة';
+        case 'course_exam': return 'امتحان كورس';
+        case 'course': return 'امتحان شامل'; // Legacy fallback
+        default: return 'امتحان';
+      }
+    };
+
     return (
       <TouchableOpacity
         key={exam.exam_id}
@@ -176,7 +186,7 @@ export default function GradesScreen() {
           </View>
 
           <Text style={[styles.ticketCourse, { color: colors.secondary }]} numberOfLines={1}>
-            {exam.course_title || 'عام'} • {exam.exam_type === 'course' ? 'شامل' : 'محاضرة'}
+            {exam.course_title || 'عام'} • {getExamTypeLabel(exam.exam_type)}
           </Text>
 
           <View style={styles.ticketFooter}>

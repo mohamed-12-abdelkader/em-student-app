@@ -1,21 +1,23 @@
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import storage from '@/utils/storage';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
   Modal,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
+  View
 } from 'react-native';
+import Animated, { FadeInDown, Layout } from 'react-native-reanimated';
 
 interface MatchQuestion {
   id: number;
@@ -45,6 +47,10 @@ interface MatchDetails {
 export default function MatchScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const colorScheme = useColorScheme() ?? 'light';
+  const isDark = colorScheme === 'dark';
+  const theme = Colors[colorScheme];
+
   const [questions, setQuestions] = useState<MatchQuestion[]>([]);
   const [matchDetails, setMatchDetails] = useState<MatchDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,8 +59,6 @@ export default function MatchScreen() {
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [showImageModal, setShowImageModal] = useState(false);
   const [modalImageUrl, setModalImageUrl] = useState<string>('');
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
   const [submitting, setSubmitting] = useState(false);
   const [showResultModal, setShowResultModal] = useState(false);
   const [result, setResult] = useState<{
@@ -64,36 +68,14 @@ export default function MatchScreen() {
     wrong_answers: number;
   } | null>(null);
   const [alreadyStarted, setAlreadyStarted] = useState(false);
-  const [previousResult, setPreviousResult] = useState<{
-    score: number;
-    total_questions: number;
-    correct_answers: number;
-    wrong_answers: number;
-    answers?: Array<{
-      question_id: number;
-      question_text?: string;
-      options: string[];
-      selected_answer: string;
-      correct_answer: string;
-      is_correct: boolean;
-      points: number;
-      image?: string | null;
-    }>;
-  } | null>(null);
+  const [studentResult, setStudentResult] = useState<StudentResult | null>(null);
   const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [matchStartedAt, setMatchStartedAt] = useState<Date | null>(null);
-
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      setScreenWidth(window.width);
-    });
-    return () => subscription?.remove();
-  }, []);
+  const scrollViewRef = React.useRef<ScrollView>(null);
 
   useEffect(() => {
     if (id) {
-      checkUserRole();
       fetchMatchDetails();
       startMatch();
     }
@@ -106,9 +88,9 @@ export default function MatchScreen() {
         const elapsed = Math.floor((now.getTime() - matchStartedAt.getTime()) / 1000);
         const totalSeconds = durationMinutes * 60;
         const remaining = Math.max(0, totalSeconds - elapsed);
-        
+
         setRemainingSeconds(remaining);
-        
+
         if (remaining === 0) {
           clearInterval(interval);
           Alert.alert('انتهى الوقت', 'انتهى وقت المباراة. يرجى تسليم الحل.');
@@ -119,21 +101,8 @@ export default function MatchScreen() {
     }
   }, [durationMinutes, matchStartedAt, alreadyStarted]);
 
-  const checkUserRole = async () => {
-    try {
-      const userStr = await storage.getItem('user');
-      if (userStr) {
-        const user = JSON.parse(userStr);
-        setIsAdmin(user?.role === 'admin' || user?.role === 'teacher');
-      }
-    } catch (err) {
-      console.error('Error checking user role:', err);
-    }
-  };
-
   const fetchMatchDetails = async () => {
     if (!id) return;
-    
     try {
       const token = await storage.getItem('token');
       const response = await baseUrl.get<MatchDetails>(`/api/leagues/matches/${id}`, {
@@ -145,148 +114,106 @@ export default function MatchScreen() {
     }
   };
 
+  interface AnswerDetails {
+    question_id: number;
+    question_text: string;
+    options: string[];
+    selected_answer: string;
+    correct_answer: string;
+    is_correct: boolean;
+    points: number;
+    image: string | null;
+  }
+
+  interface StudentResult {
+    score: number;
+    total_questions: number;
+    correct_answers: number;
+    wrong_answers: number;
+    answers: AnswerDetails[];
+  }
+
+  const fetchStudentResult = async () => {
+    if (!id) return;
+    try {
+      const token = await storage.getItem('token');
+      const response = await baseUrl.get<StudentResult>(`/api/leagues/matches/${id}/student-result`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      setStudentResult(response.data);
+      setAlreadyStarted(true);
+      setLoading(false);
+    } catch (err) {
+      console.error('Error fetching student result:', err);
+      // Fallback or error state
+    }
+  };
+
   const startMatch = async () => {
     if (!id) return;
-    
     try {
       setLoading(true);
       setError(null);
       const token = await storage.getItem('token');
-      
-      const response = await baseUrl.post<{
-        message: string;
-        already_started?: boolean;
-        match_id?: number;
-        match_name?: string;
-        duration_minutes?: number;
-        questions?: Array<{
-          id: number;
-          text: string;
-          options: string[];
-          image?: string | null;
-        }>;
-        total_questions?: number;
-        previous_result?: {
-          score: number;
-          total_questions: number;
-          correct_answers: number;
-          wrong_answers: number;
-          answers?: Array<{
-            question_id: number;
-            question_text?: string;
-            options: string[];
-            selected_answer: string;
-            correct_answer: string;
-            is_correct: boolean;
-            points: number;
-            image?: string | null;
-          }>;
-        };
-      }>(`/api/leagues/matches/${id}/start`, {}, {
+
+      const response = await baseUrl.post<any>(`/api/leagues/matches/${id}/start`, {}, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
 
-      // Check if already started (has previous_result)
       if (response.data.previous_result) {
-        // Already started - show previous result
-        setAlreadyStarted(true);
-        setPreviousResult(response.data.previous_result);
-        setQuestions([]);
-        
-        // Update match details if available
-        if (response.data.match_name || response.data.match_id) {
-          setMatchDetails(prev => prev || {
-            id: response.data.match_id || parseInt(id || '0'),
-            league_id: 0,
-            name: response.data.match_name || 'المباراة',
-            is_visible: true,
-            start_date: '',
-            start_time: '',
-            end_time: '',
-            is_ended: false,
-            created_at: '',
-          });
-        }
-      } else if (response.data.questions && Array.isArray(response.data.questions) && response.data.questions.length > 0) {
-        // First time - start the match (already_started: false)
+        // User has played before -> Fetch full details
+        fetchStudentResult();
+        // We don't need to set questions/etc here as we'll show the result view
+      } else if (response.data.questions && response.data.questions.length > 0) {
         setAlreadyStarted(false);
         setPreviousResult(null);
-        
-        // Convert questions to MatchQuestion format
-        // Note: API returns questions without correct_answer for students
-        const formattedQuestions: MatchQuestion[] = response.data.questions.map(q => ({
-          id: q.id,
+        setStudentResult(null);
+
+        const formattedQuestions: MatchQuestion[] = response.data.questions.map((q: any) => ({
+          ...q,
           match_id: response.data.match_id || parseInt(id || '0'),
-          text: q.text,
-          options: q.options,
-          correct_answer: null, // Hidden for students
-          image: q.image || null,
+          correct_answer: null,
           created_at: '',
           updated_at: '',
         }));
-        
+
         setQuestions(formattedQuestions);
         setDurationMinutes(response.data.duration_minutes || null);
         setMatchStartedAt(new Date());
-        
-        // Initialize timer
         if (response.data.duration_minutes) {
           setRemainingSeconds(response.data.duration_minutes * 60);
         }
-        
-        // Update match details if available
-        if (response.data.match_name || response.data.match_id) {
-          setMatchDetails(prev => prev || {
-            id: response.data.match_id || parseInt(id || '0'),
-            league_id: 0,
-            name: response.data.match_name || 'المباراة',
-            is_visible: true,
-            start_date: '',
-            start_time: '',
-            end_time: '',
-            is_ended: false,
-            created_at: '',
-          });
-        }
+        setMatchName(response.data.match_name);
+        setLoading(false);
       } else {
-        // No questions returned or invalid response
         setError('لم يتم العثور على أسئلة للمباراة');
+        setLoading(false);
       }
     } catch (err: any) {
       console.error('Error starting match:', err);
-      
-      // Handle 409 Conflict - Already started
       if (err.response?.status === 409 && err.response?.data?.previous_result) {
-        // Already started - show previous result from error response
-        setAlreadyStarted(true);
-        setPreviousResult(err.response.data.previous_result);
-        setQuestions([]);
-        
-        // Update match details if available
-        if (err.response.data.match_name || err.response.data.match_id) {
-          setMatchDetails(prev => prev || {
-            id: err.response.data.match_id || parseInt(id || '0'),
-            league_id: 0,
-            name: err.response.data.match_name || 'المباراة',
-            is_visible: true,
-            start_date: '',
-            start_time: '',
-            end_time: '',
-            is_ended: false,
-            created_at: '',
-          });
-        }
-      } else if (err.response?.status === 404) {
-        setError('المباراة غير موجودة');
-      } else if (err.response?.status === 403) {
-        setError('غير مصرح لك بالوصول إلى هذه المباراة');
-      } else if (err.response?.data?.message) {
-        setError(err.response.data.message);
+        // 409 means already started/finished
+        fetchStudentResult();
       } else {
-        setError('حدث خطأ في بدء المباراة');
+        setError(err.response?.data?.message || 'حدث خطأ في بدء المباراة');
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
+    }
+  };
+
+  const setMatchName = (name?: string) => {
+    if (name) {
+      setMatchDetails(prev => prev || {
+        id: parseInt(id as string),
+        league_id: 0,
+        name: name,
+        is_visible: true,
+        start_date: '',
+        start_time: '',
+        end_time: '',
+        is_ended: false,
+        created_at: '',
+      });
     }
   };
 
@@ -307,79 +234,50 @@ export default function MatchScreen() {
     return letters[index] || '';
   };
 
-  const getOptionLetterEnglish = (index: number) => {
-    const letters = ['A', 'B', 'C', 'D'];
-    return letters[index] || '';
-  };
+  const getOptionLetterEnglish = (index: number) => ['A', 'B', 'C', 'D'][index] || '';
 
   const isAllQuestionsAnswered = () => {
     return questions.length > 0 && questions.every(q => selectedAnswers[q.id] !== undefined);
   };
 
+  // ... handleSubmit update
   const handleSubmit = async () => {
     if (!id || !isAllQuestionsAnswered()) return;
 
     try {
       setSubmitting(true);
       const token = await storage.getItem('token');
-
-      // Prepare answers array
       const answers = questions.map(q => ({
         question_id: q.id,
         selected_answer: getOptionLetterEnglish(selectedAnswers[q.id])
       }));
 
-      const response = await baseUrl.post<{
-        message: string;
-        result: {
-          score: number;
-          total_questions: number;
-          correct_answers: number;
-          wrong_answers: number;
-        };
-      }>(`/api/leagues/matches/${id}/solve`, {
-        answers
-      }, {
+      await baseUrl.post<any>(`/api/leagues/matches/${id}/solve`, { answers }, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
 
-      setResult(response.data.result);
-      setShowResultModal(true);
+      // After solve, fetch result immediately
+      await fetchStudentResult();
+
     } catch (err: any) {
       console.error('Error submitting answers:', err);
-      Alert.alert(
-        'خطأ',
-        err?.response?.data?.message || 'فشل في تسليم الحل. يرجى المحاولة مرة أخرى.'
-      );
+      Alert.alert('خطأ', err?.response?.data?.message || 'فشل في تسليم الحل.');
     } finally {
       setSubmitting(false);
     }
   };
 
+  const getOptionText = (letter: string, options: string[]) => {
+    const idx = ['A', 'B', 'C', 'D'].indexOf(letter);
+    if (idx !== -1 && options[idx]) return options[idx];
+    return letter; // Fallback
+  };
+
   const goToQuestion = (index: number) => {
     if (index >= 0 && index < questions.length) {
       setCurrentQuestionIndex(index);
-    }
-  };
-
-  const formatDateTime = (dateStr: string, timeStr?: string) => {
-    if (!dateStr) return '';
-    try {
-      if (timeStr) {
-        const d = new Date(`${dateStr}T${timeStr}:00`);
-        return d.toLocaleString('ar-EG', { 
-          dateStyle: 'medium', 
-          timeStyle: 'short' 
-        });
-      }
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('ar-EG', { 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-      });
-    } catch {
-      return dateStr;
+      // Scroll to top when changing questions
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
     }
   };
 
@@ -389,1380 +287,410 @@ export default function MatchScreen() {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const getEnglishToArabicLetter = (letter: string) => {
-    const map: Record<string, string> = {
-      'A': 'أ',
-      'B': 'ب',
-      'C': 'ج',
-      'D': 'د',
-    };
-    return map[letter.toUpperCase()] || letter;
-  };
+  // --- Styles derivation ---
+  const bgColor = theme.background;
+  const textColor = theme.text;
+  const cardBg = theme.cardBackground;
+  const cardBorder = theme.cardBorder;
 
   if (loading) {
     return (
-      <View style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <View style={styles.loadingCard}>
-            <View style={styles.loadingIconContainer}>
-              <MaterialIcons name="sports-soccer" size={64} color="#FFFFFF" />
-            </View>
-            <Text style={styles.loadingTitle}>جاري تحميل المباراة</Text>
-            <Text style={styles.loadingSubtitle}>نحضر لك الأسئلة...</Text>
-            <ActivityIndicator size="large" color="#FFFFFF" style={styles.loadingSpinner} />
-          </View>
-        </View>
+      <View style={[styles.centerContainer, { backgroundColor: bgColor }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={[styles.statusText, { color: textColor }]}>جاري التحميل...</Text>
       </View>
     );
   }
 
   if (error) {
     return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>المباراة</Text>
-        </View>
-        
-        <View style={styles.errorState}>
-          <View style={styles.errorIconContainer}>
-            <MaterialIcons name="error-outline" size={80} color="#EF4444" />
-          </View>
-          <Text style={styles.errorTitle}>حدث خطأ</Text>
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity 
-            style={styles.retryButton} 
-            onPress={startMatch}
-            activeOpacity={0.8}
-          >
-            <MaterialIcons name="refresh" size={20} color="#FFFFFF" />
-            <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
-          </TouchableOpacity>
-        </View>
+      <View style={[styles.centerContainer, { backgroundColor: bgColor }]}>
+        <MaterialIcons name="error-outline" size={64} color={theme.error} />
+        <Text style={[styles.statusText, { color: textColor }]}>{error}</Text>
+        <TouchableOpacity style={[styles.actionButton, { backgroundColor: theme.primary }]} onPress={() => window.location.reload()}>
+          <Text style={styles.actionButtonText}>إعادة المحاولة</Text>
+        </TouchableOpacity>
       </View>
     );
   }
 
-  if (alreadyStarted && previousResult) {
+  // --- Previous Result ---
+  // --- Render Result View ---
+  if (alreadyStarted && studentResult) {
+    const wrongAnswers = studentResult.answers?.filter(a => !a.is_correct) || [];
+
     return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
+      <View style={[styles.container, { backgroundColor: bgColor }]}>
+        <View style={[styles.headerSimple, { borderBottomColor: cardBorder }]}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.simpleBackBtn}>
+            <MaterialIcons name="arrow-back" size={24} color={textColor} />
           </TouchableOpacity>
-          <View style={styles.headerContent}>
-            <View style={styles.headerIconWrapper}>
-              <MaterialIcons name="sports-soccer" size={28} color="#FFFFFF" />
-            </View>
-            <View style={styles.headerTextWrapper}>
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {matchDetails?.name || 'المباراة'}
-              </Text>
-              <Text style={styles.headerSubtitle}>تم بدء المباراة من قبل</Text>
-            </View>
-          </View>
+          <Text style={[styles.headerTitleSimple, { color: textColor }]}>النتيجة النهائية</Text>
+          <View style={{ width: 40 }} />
         </View>
 
-        <ScrollView 
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.previousResultCard}>
-            <View style={styles.previousResultIconContainer}>
-              <MaterialIcons name="info" size={48} color="#F59E0B" />
+        <ScrollView contentContainerStyle={styles.resultScrollContent}>
+          {/* Score Card */}
+          <View style={[styles.resultCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+            <View style={styles.scoreCircle}>
+              <Text style={[styles.scoreValue, { color: theme.primary }]}>{studentResult.score}</Text>
+              <Text style={[styles.scoreLabel, { color: theme.secondary }]}>من {studentResult.total_questions * 5}</Text>
             </View>
-            <Text style={styles.previousResultTitle}>لقد قمت ببدء هذه المباراة من قبل</Text>
-            <Text style={styles.previousResultMessage}>
-              يمكنك عرض نتيجة محاولتك السابقة أدناه
+            <Text style={[styles.resultMessage, { color: textColor }]}>
+              {studentResult.score >= (studentResult.total_questions * 2.5) ? 'أداء جيد!' : 'حاول مرة أخرى'}
             </Text>
 
-            <View style={styles.resultScoreCard}>
-              <Text style={styles.resultScoreLabel}>النتيجة</Text>
-              <Text style={styles.resultScoreValue}>
-                {previousResult.score} / {previousResult.total_questions}
-              </Text>
+            <View style={styles.statRow}>
+              <Text style={[styles.statText, { color: theme.success }]}>✓ {studentResult.correct_answers} صحيحة</Text>
+              <Text style={[styles.statText, { color: theme.error }]}>✕ {studentResult.wrong_answers} خاطئة</Text>
             </View>
+          </View>
 
-            <View style={styles.resultStatsContainer}>
-              <View style={styles.resultStatCard}>
-                <View style={styles.resultStatIconGreen}>
-                  <MaterialIcons name="check-circle" size={32} color="#10B981" />
-                </View>
-                <Text style={styles.resultStatValue}>{previousResult.correct_answers}</Text>
-                <Text style={styles.resultStatLabel}>إجابة صحيحة</Text>
+          {/* Mistakes Section */}
+          {wrongAnswers.length > 0 && (
+            <View style={styles.mistakesSection}>
+              <View style={styles.sectionHeader}>
+                <MaterialIcons name="error-outline" size={24} color={theme.error} />
+                <Text style={[styles.sectionTitle, { color: textColor }]}>إجابات تحتاج مراجعة</Text>
               </View>
 
-              <View style={styles.resultStatCard}>
-                <View style={styles.resultStatIconRed}>
-                  <MaterialIcons name="cancel" size={32} color="#EF4444" />
-                </View>
-                <Text style={styles.resultStatValue}>{previousResult.wrong_answers}</Text>
-                <Text style={styles.resultStatLabel}>إجابة خاطئة</Text>
-              </View>
-            </View>
+              {wrongAnswers.map((ans, idx) => (
+                <View key={idx} style={[styles.mistakeCard, { backgroundColor: cardBg, borderColor: theme.error }]}>
+                  {/* Answer Image if available */}
+                  {ans.image && (
+                    <View style={styles.mistakeImageContainer}>
+                      <Image source={{ uri: ans.image }} style={styles.mistakeImage} contentFit="contain" />
+                    </View>
+                  )}
 
-            <View style={styles.resultPercentageCard}>
-              <Text style={styles.resultPercentageLabel}>النسبة المئوية</Text>
-              <Text style={styles.resultPercentageValue}>
-                {Math.round((previousResult.score / previousResult.total_questions) * 100)}%
-              </Text>
-            </View>
+                  <Text style={[styles.mistakeQuestion, { color: textColor }]}>{ans.question_text || 'سؤال #' + ans.question_id}</Text>
 
-            {/* Answers Details */}
-            {previousResult.answers && previousResult.answers.length > 0 && (
-              <View style={styles.answersSection}>
-                <Text style={styles.answersSectionTitle}>تفاصيل الإجابات</Text>
-                {previousResult.answers.map((answer, index) => (
-                  <View key={answer.question_id} style={styles.answerCard}>
-                    <View style={styles.answerHeader}>
-                      <View style={styles.answerNumberBadge}>
-                        <Text style={styles.answerNumberText}>سؤال {index + 1}</Text>
-                      </View>
-                      <View style={[
-                        styles.answerStatusBadge,
-                        answer.is_correct ? styles.answerStatusCorrect : styles.answerStatusWrong
-                      ]}>
-                        <MaterialIcons 
-                          name={answer.is_correct ? "check-circle" : "cancel"} 
-                          size={16} 
-                          color="#FFFFFF" 
-                        />
-                        <Text style={styles.answerStatusText}>
-                          {answer.is_correct ? 'صحيح' : 'خاطئ'}
-                        </Text>
-                      </View>
-                      <View style={[
-                        styles.answerPointsBadge,
-                        answer.points >= 0 ? styles.answerPointsPositive : styles.answerPointsNegative
-                      ]}>
-                        <Text style={[
-                          styles.answerPointsText,
-                          answer.points >= 0 ? styles.answerPointsTextPositive : styles.answerPointsTextNegative
-                        ]}>
-                          {answer.points > 0 ? '+' : ''}{answer.points} نقطة
-                        </Text>
-                      </View>
+                  <View style={styles.correctionRow}>
+                    <View style={styles.correctionItem}>
+                      <Text style={[styles.correctionLabel, { color: theme.error }]}>إجابتك:</Text>
+                      <Text style={[styles.correctionValue, { color: theme.error }]}>
+                        {getOptionText(ans.selected_answer, ans.options)}
+                      </Text>
                     </View>
 
-                    {/* Question Image */}
-                    {answer.image && (
-                      <TouchableOpacity
-                        style={styles.answerImageContainer}
-                        onPress={() => handleImagePress(answer.image!)}
-                        activeOpacity={0.9}
-                      >
-                        <Image
-                          source={{ uri: answer.image }}
-                          style={styles.answerImage}
-                          contentFit="cover"
-                        />
-                        <View style={styles.imageZoomHint}>
-                          <MaterialIcons name="zoom-in" size={16} color="#FFFFFF" />
-                          <Text style={styles.imageZoomHintText}>اضغط للتكبير</Text>
-                        </View>
-                      </TouchableOpacity>
-                    )}
+                    <View style={[styles.correctionDivider, { backgroundColor: cardBorder }]} />
 
-                    {/* Question Text */}
-                    {answer.question_text && (
-                      <Text style={styles.answerQuestionText}>{answer.question_text}</Text>
-                    )}
-
-                    {/* Options */}
-                    <View style={styles.answerOptionsContainer}>
-                      {answer.options.map((option, optIndex) => {
-                        const optionLetter = getOptionLetter(optIndex);
-                        const englishLetter = getOptionLetterEnglish(optIndex);
-                        const isSelected = answer.selected_answer === englishLetter;
-                        const isCorrect = answer.correct_answer === englishLetter;
-
-                        return (
-                          <View
-                            key={optIndex}
-                            style={[
-                              styles.answerOptionItem,
-                              isSelected && styles.answerOptionSelected,
-                              isCorrect && styles.answerOptionCorrect
-                            ]}
-                          >
-                            <View style={styles.answerOptionContent}>
-                              <Text style={styles.answerOptionLetter}>{optionLetter}</Text>
-                              <Text style={styles.answerOptionText}>{option}</Text>
-                            </View>
-                            {isSelected && (
-                              <View style={styles.answerOptionIndicator}>
-                                <MaterialIcons 
-                                  name="radio-button-checked" 
-                                  size={20} 
-                                  color={isCorrect ? "#10B981" : "#EF4444"} 
-                                />
-                                <Text style={[
-                                  styles.answerOptionLabel,
-                                  isCorrect ? styles.answerOptionLabelCorrect : styles.answerOptionLabelWrong
-                                ]}>
-                                  إجابتك
-                                </Text>
-                              </View>
-                            )}
-                            {isCorrect && !isSelected && (
-                              <View style={styles.answerOptionIndicator}>
-                                <MaterialIcons name="check-circle" size={20} color="#10B981" />
-                                <Text style={styles.answerOptionLabelCorrect}>الإجابة الصحيحة</Text>
-                              </View>
-                            )}
-                          </View>
-                        );
-                      })}
+                    <View style={styles.correctionItem}>
+                      <Text style={[styles.correctionLabel, { color: theme.success }]}>الإجابة الصحيحة:</Text>
+                      <Text style={[styles.correctionValue, { color: theme.success }]}>
+                        {getOptionText(ans.correct_answer, ans.options)}
+                      </Text>
                     </View>
                   </View>
-                ))}
-              </View>
-            )}
-          </View>
+                </View>
+              ))}
+            </View>
+          )}
         </ScrollView>
       </View>
-    );
+    )
   }
 
-  if (questions.length === 0 && !loading) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>المباراة</Text>
-        </View>
-        
-        <View style={styles.errorState}>
-          <View style={styles.emptyIconContainer}>
-            <MaterialIcons name="quiz" size={80} color="#3B82F6" />
-          </View>
-          <Text style={styles.errorTitle}>لا توجد أسئلة حالياً</Text>
-          <Text style={styles.errorText}>
-            سيتم إضافة الأسئلة قريباً
-          </Text>
-        </View>
-      </View>
-    );
-  }
-
+  // --- Main Match View (Refined Design) ---
   const currentQuestion = questions[currentQuestionIndex];
-  const selectedAnswer = selectedAnswers[currentQuestion.id];
+  const progressPercent = ((currentQuestionIndex + 1) / questions.length) * 100;
 
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity 
-          style={styles.backButton}
-          onPress={() => router.back()}
-          activeOpacity={0.7}
-        >
-          <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={styles.headerContent}>
-          <View style={styles.headerIconWrapper}>
-            <MaterialIcons name="sports-soccer" size={28} color="#FFFFFF" />
+    <View style={[styles.container, { backgroundColor: bgColor }]}>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+
+      {/* NEW: Clean Header */}
+      <View style={[styles.cleanHeader, { backgroundColor: bgColor, borderBottomColor: cardBorder }]}>
+        <View style={styles.headerRow}>
+          {/* Timer (Left) */}
+          <View style={[styles.timerBadge, { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFF7ED' }]}>
+            <MaterialIcons name="timer" size={16} color={theme.warning} />
+            <Text style={[styles.timerText, { color: theme.warning }]}>{remainingSeconds ? formatTime(remainingSeconds) : '--:--'}</Text>
           </View>
-          <View style={styles.headerTextWrapper}>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {matchDetails?.name || 'المباراة'}
-            </Text>
-            <Text style={styles.headerSubtitle}>
-              {remainingSeconds !== null ? (
-                `سؤال ${currentQuestionIndex + 1} من ${questions.length} • ${formatTime(remainingSeconds)}`
-              ) : (
-                `سؤال ${currentQuestionIndex + 1} من ${questions.length}`
-              )}
-            </Text>
-          </View>
+
+          {/* Title (Center) */}
+          <Text style={[styles.cleanHeaderTitle, { color: textColor }]} numberOfLines={1}>
+            {matchDetails?.name || 'مباراة'}
+          </Text>
+
+          {/* Close (Right) */}
+          <TouchableOpacity onPress={() => router.back()} style={styles.iconButton}>
+            <MaterialIcons name="close" size={24} color={theme.secondary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Progress Line */}
+        <View style={styles.progressLineBg}>
+          <Animated.View
+            layout={Layout.springify()}
+            style={[styles.progressLineFill, { width: `${progressPercent}%`, backgroundColor: theme.primary }]}
+          />
         </View>
       </View>
 
-      <ScrollView 
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+      <ScrollView
+        ref={scrollViewRef}
+        contentContainerStyle={styles.scrollContentPadded}
         showsVerticalScrollIndicator={false}
       >
-        {/* Question Navigation */}
-        <View style={styles.questionNavContainer}>
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.questionNavContent}
+        {currentQuestion && (
+          <Animated.View
+            key={currentQuestion.id}
+            entering={FadeInDown.duration(400).springify()}
           >
-            {questions.map((q, index) => (
+            {/* Question Image */}
+            {currentQuestion.image && (
               <TouchableOpacity
-                key={q.id}
-                style={[
-                  styles.questionNavItem,
-                  index === currentQuestionIndex && styles.questionNavItemActive,
-                  selectedAnswers[q.id] !== undefined && styles.questionNavItemAnswered
-                ]}
-                onPress={() => goToQuestion(index)}
-                activeOpacity={0.7}
+                activeOpacity={0.9}
+                onPress={() => handleImagePress(currentQuestion.image!)}
+                style={[styles.imageWrapper, { borderColor: cardBorder, backgroundColor: isDark ? '#1E293B' : '#F8FAFC' }]}
               >
-                <Text style={[
-                  styles.questionNavText,
-                  index === currentQuestionIndex && styles.questionNavTextActive,
-                  selectedAnswers[q.id] !== undefined && styles.questionNavTextAnswered
-                ]}>
-                  {index + 1}
-                </Text>
+                <Image source={{ uri: currentQuestion.image }} style={styles.img} contentFit="contain" />
+                <View style={styles.zoomInd}>
+                  <MaterialIcons name="zoom-in" size={18} color="#FFF" />
+                </View>
               </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Question Card */}
-        <View style={styles.questionCard}>
-          {/* Question Number */}
-          <View style={styles.questionHeader}>
-            <View style={styles.questionNumberBadge}>
-              <Text style={styles.questionNumberText}>سؤال {currentQuestionIndex + 1}</Text>
-            </View>
-            {isAdmin && currentQuestion.correct_answer && (
-              <View style={styles.correctAnswerBadge}>
-                <MaterialIcons name="check-circle" size={16} color="#10B981" />
-                <Text style={styles.correctAnswerText}>
-                  الإجابة الصحيحة: {currentQuestion.correct_answer}
-                </Text>
-              </View>
             )}
-          </View>
 
-          {/* Question Image */}
-          {currentQuestion.image && (
-            <TouchableOpacity
-              style={styles.questionImageContainer}
-              onPress={() => handleImagePress(currentQuestion.image!)}
-              activeOpacity={0.9}
-            >
-              <Image
-                source={{ uri: currentQuestion.image }}
-                style={styles.questionImage}
-                contentFit="cover"
-              />
-              <View style={styles.imageZoomHint}>
-                <MaterialIcons name="zoom-in" size={20} color="#FFFFFF" />
-                <Text style={styles.imageZoomHintText}>اضغط للتكبير</Text>
-              </View>
-            </TouchableOpacity>
-          )}
+            {/* Question Text - Big & Bold */}
+            <Text style={[styles.qText, { color: textColor }]}>{currentQuestion.text}</Text>
 
-          {/* Question Text */}
-          <Text style={styles.questionText}>{currentQuestion.text}</Text>
+            {/* Options */}
+            <View style={styles.optStack}>
+              {currentQuestion.options.map((option, idx) => {
+                const isSelected = selectedAnswers[currentQuestion.id] === idx;
+                return (
+                  <TouchableOpacity
+                    key={idx}
+                    onPress={() => handleAnswerSelect(currentQuestion.id, idx)}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.optCard,
+                      {
+                        backgroundColor: isSelected ? (isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF') : cardBg,
+                        borderColor: isSelected ? theme.primary : cardBorder
+                      }
+                    ]}
+                  >
+                    <View style={[styles.optLetter, { backgroundColor: isSelected ? theme.primary : (isDark ? '#334155' : '#F1F5F9') }]}>
+                      <Text style={[styles.optLetterText, { color: isSelected ? '#FFF' : theme.secondary }]}>
+                        {getOptionLetter(idx)}
+                      </Text>
+                    </View>
+                    <Text style={[styles.optText, { color: isSelected ? theme.primary : textColor }]}>{option}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
-          {/* Options */}
-          <View style={styles.optionsContainer}>
-            {currentQuestion.options.map((option, index) => {
-              const isSelected = selectedAnswer === index;
-              const optionLetter = getOptionLetter(index);
-              
-              return (
-                <TouchableOpacity
-                  key={index}
-                  style={[
-                    styles.optionButton,
-                    isSelected && styles.optionButtonSelected
-                  ]}
-                  onPress={() => handleAnswerSelect(currentQuestion.id, index)}
-                  activeOpacity={0.7}
-                >
-                  <View style={[
-                    styles.optionRadio,
-                    isSelected && styles.optionRadioSelected
-                  ]}>
-                    {isSelected ? (
-                      <MaterialIcons name="radio-button-checked" size={24} color="#3B82F6" />
-                    ) : (
-                      <MaterialIcons name="radio-button-unchecked" size={24} color="#94A3B8" />
-                    )}
-                  </View>
-                  <View style={styles.optionContent}>
-                    <Text style={styles.optionLetter}>{optionLetter}</Text>
-                    <Text style={[
-                      styles.optionText,
-                      isSelected && styles.optionTextSelected
-                    ]}>
-                      {option}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Navigation Buttons */}
-        <View style={styles.navigationButtons}>
-          <TouchableOpacity
-            style={[
-              styles.navButton,
-              currentQuestionIndex === 0 && styles.navButtonDisabled
-            ]}
-            onPress={() => goToQuestion(currentQuestionIndex - 1)}
-            disabled={currentQuestionIndex === 0}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons 
-              name="arrow-forward" 
-              size={20} 
-              color={currentQuestionIndex === 0 ? "#94A3B8" : "#3B82F6"} 
-            />
-            <Text style={[
-              styles.navButtonText,
-              currentQuestionIndex === 0 && styles.navButtonTextDisabled
-            ]}>
-              السابق
-            </Text>
-          </TouchableOpacity>
-
-          <View style={styles.questionCounter}>
-            <Text style={styles.questionCounterText}>
-              {currentQuestionIndex + 1} / {questions.length}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={[
-              styles.navButton,
-              currentQuestionIndex === questions.length - 1 && styles.navButtonDisabled
-            ]}
-            onPress={() => goToQuestion(currentQuestionIndex + 1)}
-            disabled={currentQuestionIndex === questions.length - 1}
-            activeOpacity={0.7}
-          >
-            <Text style={[
-              styles.navButtonText,
-              currentQuestionIndex === questions.length - 1 && styles.navButtonTextDisabled
-            ]}>
-              التالي
-            </Text>
-            <MaterialIcons 
-              name="arrow-back" 
-              size={20} 
-              color={currentQuestionIndex === questions.length - 1 ? "#94A3B8" : "#3B82F6"} 
-            />
-          </TouchableOpacity>
-        </View>
-
-        {/* Submit Button */}
-        {isAllQuestionsAnswered() && (
-          <View style={styles.submitContainer}>
-            <TouchableOpacity
-              style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
-              onPress={handleSubmit}
-              disabled={submitting}
-              activeOpacity={0.8}
-            >
-              {submitting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <>
-                  <MaterialIcons name="send" size={22} color="#FFFFFF" />
-                  <Text style={styles.submitButtonText}>تسليم الحل</Text>
-                </>
-              )}
-            </TouchableOpacity>
-            <Text style={styles.submitHint}>
-              تم حل جميع الأسئلة. يمكنك الآن تسليم الحل
-            </Text>
-          </View>
+            {/* NEW: Inline Finish Button (Last Question Only) */}
+            {currentQuestionIndex === questions.length - 1 && (
+              <TouchableOpacity
+                style={[styles.inlineFinishBtn, { backgroundColor: theme.primary, opacity: isAllQuestionsAnswered() ? 1 : 0.6 }]}
+                onPress={handleSubmit}
+                disabled={submitting || !isAllQuestionsAnswered()}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFF" />
+                ) : (
+                  <>
+                    <Text style={styles.inlineFinishText}>إنهاء المباراة</Text>
+                    <MaterialIcons name="check-circle" size={20} color="#FFF" />
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </Animated.View>
         )}
       </ScrollView>
 
-      {/* Image Modal */}
-      <Modal
-        visible={showImageModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowImageModal(false)}
-      >
-        <View style={styles.imageModalOverlay}>
+      {/* NEW: Wide Action Dock Pagination */}
+      <View style={styles.floatingDockContainer}>
+        <View style={[styles.navDock, { backgroundColor: cardBg, borderColor: cardBorder, shadowColor: theme.shadow }]}>
+
+          {/* Previous Button - Subtle */}
           <TouchableOpacity
-            style={styles.imageModalClose}
-            onPress={() => setShowImageModal(false)}
-            activeOpacity={0.7}
+            disabled={currentQuestionIndex === 0}
+            onPress={() => goToQuestion(currentQuestionIndex - 1)}
+            style={[styles.dockBtnPrev, currentQuestionIndex === 0 && styles.dockBtnDisabled]}
           >
-            <MaterialIcons name="close" size={32} color="#FFFFFF" />
+            <MaterialIcons name="arrow-forward" size={18} color={currentQuestionIndex === 0 ? theme.secondary : textColor} />
+            <Text style={[styles.dockBtnTextPrev, { color: currentQuestionIndex === 0 ? theme.secondary : textColor }]}>السابق</Text>
           </TouchableOpacity>
-          <Image
-            source={{ uri: modalImageUrl }}
-            style={styles.imageModalImage}
-            contentFit="contain"
-          />
+
+          {/* Counter - Central */}
+          <View style={styles.dockCounter}>
+            <Text style={[styles.dockCounterText, { color: textColor }]}>
+              {currentQuestionIndex + 1} <Text style={{ color: theme.secondary, fontSize: 14 }}>/ {questions.length}</Text>
+            </Text>
+          </View>
+
+          {/* Next / Submit Button - Prominent */}
+          {currentQuestionIndex === questions.length - 1 ? (
+            <TouchableOpacity
+              onPress={handleSubmit}
+              disabled={submitting || !isAllQuestionsAnswered()}
+              style={[styles.dockBtnNext, { backgroundColor: theme.primary, opacity: (!isAllQuestionsAnswered() || submitting) ? 0.6 : 1 }]}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <>
+                  <Text style={styles.dockBtnTextNext}>إنهاء</Text>
+                  <MaterialIcons name="check" size={18} color="#FFF" />
+                </>
+              )}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              onPress={() => goToQuestion(currentQuestionIndex + 1)}
+              style={[styles.dockBtnNext, { backgroundColor: theme.primary }]}
+            >
+              <Text style={styles.dockBtnTextNext}>التالي</Text>
+              <MaterialIcons name="arrow-back" size={18} color="#FFF" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* Image Modal */}
+      <Modal visible={showImageModal} transparent animationType="fade" onRequestClose={() => setShowImageModal(false)}>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity style={styles.closeModal} onPress={() => setShowImageModal(false)}>
+            <MaterialIcons name="close" size={32} color="#FFF" />
+          </TouchableOpacity>
+          <Image source={{ uri: modalImageUrl }} style={styles.modalImage} contentFit="contain" />
         </View>
       </Modal>
 
       {/* Result Modal */}
-      <Modal
-        visible={showResultModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowResultModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.resultModalContent}>
-            <View style={styles.resultIconContainer}>
-              <View style={styles.resultIconCircle}>
-                <MaterialIcons name="emoji-events" size={64} color="#F59E0B" />
-              </View>
+      <Modal visible={showResultModal} transparent animationType="slide" onRequestClose={() => { setShowResultModal(false); router.back(); }}>
+        <View style={styles.resultModalOverlay}>
+          <View style={[styles.resultPopup, { backgroundColor: cardBg }]}>
+            <View style={styles.trophyIcon}>
+              <MaterialIcons name="emoji-events" size={64} color="#F59E0B" />
             </View>
-
-            <Text style={styles.resultTitle}>تم تسليم الحل بنجاح!</Text>
+            <Text style={[styles.resultTitle, { color: textColor }]}>انتهت المباراة!</Text>
 
             {result && (
-              <>
-                <View style={styles.resultScoreCard}>
-                  <Text style={styles.resultScoreLabel}>النتيجة</Text>
-                  <Text style={styles.resultScoreValue}>
-                    {result.score} / {result.total_questions}
-                  </Text>
-                </View>
-
-                <View style={styles.resultStatsContainer}>
-                  <View style={styles.resultStatCard}>
-                    <View style={styles.resultStatIconGreen}>
-                      <MaterialIcons name="check-circle" size={32} color="#10B981" />
-                    </View>
-                    <Text style={styles.resultStatValue}>{result.correct_answers}</Text>
-                    <Text style={styles.resultStatLabel}>إجابة صحيحة</Text>
-                  </View>
-
-                  <View style={styles.resultStatCard}>
-                    <View style={styles.resultStatIconRed}>
-                      <MaterialIcons name="cancel" size={32} color="#EF4444" />
-                    </View>
-                    <Text style={styles.resultStatValue}>{result.wrong_answers}</Text>
-                    <Text style={styles.resultStatLabel}>إجابة خاطئة</Text>
-                  </View>
-                </View>
-
-                <View style={styles.resultPercentageCard}>
-                  <Text style={styles.resultPercentageLabel}>النسبة المئوية</Text>
-                  <Text style={styles.resultPercentageValue}>
-                    {Math.round((result.score / result.total_questions) * 100)}%
-                  </Text>
-                </View>
-              </>
+              <View style={styles.resultDetails}>
+                <Text style={[styles.resultScore, { color: theme.primary }]}>{result.score}</Text>
+                <Text style={[styles.resultLabel, { color: theme.secondary }]}>النتيجة النهائية</Text>
+              </View>
             )}
 
-            <View style={styles.resultModalButtons}>
-              <TouchableOpacity
-                style={styles.resultCloseButton}
-                onPress={() => {
-                  setShowResultModal(false);
-                  router.back();
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.resultCloseButtonText}>العودة</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              style={[styles.closeResultButton, { backgroundColor: theme.primary }]}
+              onPress={() => { setShowResultModal(false); router.back(); }}
+            >
+              <Text style={styles.closeResultText}>العودة</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
+
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  loadingCard: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 28,
-    padding: 40,
-    alignItems: 'center',
-    width: '100%',
-    maxWidth: 400,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 12,
-  },
-  loadingIconContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  loadingTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  loadingSubtitle: {
-    fontSize: 16,
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: 24,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  loadingSpinner: {
-    marginTop: 8,
-  },
-  header: {
-    backgroundColor: '#3B82F6',
-    paddingTop: 12,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerContent: {
-    flex: 1,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-  },
-  headerIconWrapper: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTextWrapper: {
-    flex: 1,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  headerSubtitle: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginTop: 2,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  questionNavContainer: {
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  questionNavContent: {
-    gap: 8,
-  },
-  questionNavItem: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 2,
-    borderColor: '#E2E8F0',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 8,
-  },
-  questionNavItemActive: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
-  questionNavItemAnswered: {
-    backgroundColor: '#10B981',
-    borderColor: '#10B981',
-  },
-  questionNavText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#64748B',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  questionNavTextActive: {
-    color: '#FFFFFF',
-  },
-  questionNavTextAnswered: {
-    color: '#FFFFFF',
-  },
-  questionCard: {
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 20,
-    marginTop: 20,
-    borderRadius: 20,
-    padding: 24,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E0F2FE',
-  },
-  questionHeader: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  questionNumberBadge: {
-    backgroundColor: '#3B82F6',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 12,
-  },
-  questionNumberText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: 'bold',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  correctAnswerBadge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#10B981',
-  },
-  correctAnswerText: {
-    color: '#065F46',
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  questionImageContainer: {
-    width: '100%',
-    height: 250,
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginBottom: 20,
-    backgroundColor: '#EFF6FF',
-    position: 'relative',
-  },
-  questionImage: {
-    width: '100%',
-    height: '100%',
-  },
-  imageZoomHint: {
-    position: 'absolute',
-    bottom: 12,
-    right: 12,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    gap: 6,
-  },
-  imageZoomHintText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  questionText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginBottom: 24,
-    lineHeight: 28,
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  optionsContainer: {
-    gap: 12,
-  },
-  optionButton: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 2,
-    borderColor: '#E2E8F0',
-    gap: 12,
-  },
-  optionButtonSelected: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#3B82F6',
-  },
-  optionRadio: {
-    width: 32,
-    height: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  optionRadioSelected: {
-    // Already handled by icon color
-  },
-  optionContent: {
-    flex: 1,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-  },
-  optionLetter: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#3B82F6',
-    width: 28,
-    textAlign: 'center',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  optionText: {
-    flex: 1,
-    fontSize: 16,
-    color: '#0F172A',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  optionTextSelected: {
-    color: '#1E40AF',
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  navigationButtons: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginHorizontal: 20,
-    marginTop: 24,
-    paddingVertical: 16,
-  },
-  navButton: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 8,
-  },
-  navButtonDisabled: {
-    opacity: 0.5,
-  },
-  navButtonText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#3B82F6',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  navButtonTextDisabled: {
-    color: '#94A3B8',
-  },
-  questionCounter: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  questionCounterText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1E40AF',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  imageModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.95)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  imageModalClose: {
-    position: 'absolute',
-    top: 50,
-    right: 20,
-    zIndex: 10,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  imageModalImage: {
-    width: Dimensions.get('window').width - 40,
-    height: '80%',
-  },
-  errorState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 60,
-  },
-  errorIconContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#FEE2E2',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  emptyIconContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#EFF6FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  errorTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 12,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  errorText: {
-    fontSize: 16,
-    color: '#64748B',
-    textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 24,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  retryButton: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: '#3B82F6',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 12,
-    gap: 8,
-  },
-  retryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  submitContainer: {
-    marginHorizontal: 20,
-    marginTop: 24,
-    marginBottom: 20,
-  },
-  submitButton: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#10B981',
-    paddingVertical: 18,
-    borderRadius: 16,
-    gap: 10,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  submitButtonDisabled: {
-    opacity: 0.7,
-  },
-  submitButtonText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: 'bold',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  submitHint: {
-    marginTop: 12,
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  resultModalContent: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 28,
-    padding: 32,
-    width: '100%',
-    maxWidth: 400,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 20 },
-    shadowOpacity: 0.3,
-    shadowRadius: 30,
-    elevation: 20,
-  },
-  resultIconContainer: {
-    marginBottom: 24,
-  },
-  resultIconCircle: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#FEF3C7',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 4,
-    borderColor: '#F59E0B',
-  },
-  resultTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 24,
-    fontFamily: Fonts?.arabicBold || undefined,
-    textAlign: 'center',
-  },
-  resultScoreCard: {
-    width: '100%',
-    backgroundColor: '#3B82F6',
-    borderRadius: 20,
-    padding: 24,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  resultScoreLabel: {
-    fontSize: 16,
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  resultScoreValue: {
-    fontSize: 48,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  resultStatsContainer: {
-    flexDirection: 'row-reverse',
-    width: '100%',
-    gap: 12,
-    marginBottom: 20,
-  },
-  resultStatCard: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  resultStatIconGreen: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#ECFDF5',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  resultStatIconRed: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#FEE2E2',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  resultStatValue: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 4,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  resultStatLabel: {
-    fontSize: 13,
-    color: '#64748B',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  resultPercentageCard: {
-    width: '100%',
-    backgroundColor: '#EFF6FF',
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginBottom: 24,
-  },
-  resultPercentageLabel: {
-    fontSize: 14,
-    color: '#64748B',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  resultPercentageValue: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#1E40AF',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  resultModalButtons: {
-    width: '100%',
-  },
-  resultCloseButton: {
-    width: '100%',
-    backgroundColor: '#3B82F6',
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resultCloseButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  previousResultCard: {
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 20,
-    marginTop: 20,
-    borderRadius: 20,
-    padding: 24,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#E0F2FE',
-  },
-  previousResultIconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#FEF3C7',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-    alignSelf: 'center',
-  },
-  previousResultTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    textAlign: 'center',
-    marginBottom: 8,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  previousResultMessage: {
-    fontSize: 14,
-    color: '#64748B',
-    textAlign: 'center',
-    marginBottom: 24,
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  answersSection: {
-    width: '100%',
-    marginTop: 24,
-  },
-  answersSectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 16,
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  answerCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  answerHeader: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-    gap: 8,
-  },
-  answerNumberBadge: {
-    backgroundColor: '#3B82F6',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  answerNumberText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: 'bold',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  answerStatusBadge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    gap: 4,
-  },
-  answerStatusCorrect: {
-    backgroundColor: '#10B981',
-  },
-  answerStatusWrong: {
-    backgroundColor: '#EF4444',
-  },
-  answerStatusText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  answerPointsBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  answerPointsPositive: {
-    backgroundColor: '#ECFDF5',
-  },
-  answerPointsNegative: {
-    backgroundColor: '#FEE2E2',
-  },
-  answerPointsText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  answerImageContainer: {
-    width: '100%',
-    height: 200,
-    borderRadius: 12,
-    overflow: 'hidden',
-    marginBottom: 16,
-    backgroundColor: '#EFF6FF',
-  },
-  answerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  answerQuestionText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginBottom: 16,
-    lineHeight: 24,
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  answerOptionsContainer: {
-    gap: 10,
-  },
-  answerOptionItem: {
-    flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 2,
-    borderColor: '#E2E8F0',
-  },
-  answerOptionSelected: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#3B82F6',
-  },
-  answerOptionCorrect: {
-    borderColor: '#10B981',
-  },
-  answerOptionContent: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  answerOptionLetter: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#3B82F6',
-    width: 24,
-    textAlign: 'center',
-    fontFamily: Fonts?.arabicBold || undefined,
-  },
-  answerOptionText: {
-    flex: 1,
-    fontSize: 15,
-    color: '#0F172A',
-    fontFamily: Fonts?.arabic || undefined,
-  },
-  answerOptionIndicator: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 6,
-  },
-  answerOptionLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
-  },
-  answerOptionLabelCorrect: {
-    color: '#10B981',
-  },
-  answerOptionLabelWrong: {
-    color: '#EF4444',
-  },
-});
+  centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  statusText: { marginTop: 16, fontFamily: Fonts?.arabic, fontSize: 16 },
+  actionButton: { marginTop: 20, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 },
+  actionButtonText: { color: '#FFF', fontFamily: Fonts?.arabicBold },
+  container: { flex: 1 },
 
+  // Header Simple (Previous Result)
+  headerSimple: { padding: 20, paddingTop: 50, flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1 },
+  simpleBackBtn: { padding: 4 },
+  headerTitleSimple: { fontSize: 18, fontFamily: Fonts?.arabicBold },
+
+  // NEW: Clean Header
+  cleanHeader: { paddingTop: (StatusBar.currentHeight || 0) + 10, borderBottomWidth: 1 },
+  headerRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 16 },
+  iconButton: { padding: 4 },
+  cleanHeaderTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontFamily: Fonts?.arabicBold, paddingHorizontal: 12 },
+  timerBadge: { flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, gap: 6 },
+  timerText: { fontSize: 14, fontFamily: Fonts?.arabicBold, fontVariant: ['tabular-nums'] },
+  progressLineBg: { height: 3, backgroundColor: 'transparent', width: '100%' },
+  progressLineFill: { height: '100%' },
+
+  // Content
+  scrollContentPadded: { padding: 20, paddingBottom: 120 },
+  imageWrapper: { width: '100%', height: 220, borderRadius: 20, borderWidth: 1, overflow: 'hidden', marginBottom: 24 },
+  img: { width: '100%', height: '100%' },
+  zoomInd: { position: 'absolute', bottom: 12, right: 12, backgroundColor: 'rgba(0,0,0,0.6)', padding: 6, borderRadius: 8 },
+  qText: { fontSize: 22, fontFamily: Fonts?.arabicSemiBold, textAlign: 'right', marginBottom: 32, lineHeight: 36 },
+  optStack: { gap: 14 },
+  optCard: { flexDirection: 'row-reverse', alignItems: 'center', padding: 18, borderRadius: 16, borderWidth: 1, gap: 16 },
+  optLetter: { width: 36, height: 36, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  optLetterText: { fontFamily: Fonts?.arabicBold, fontSize: 16 },
+  optText: { flex: 1, fontSize: 17, fontFamily: Fonts?.arabic, textAlign: 'right' },
+
+  // NEW: Inline Finish Button
+  inlineFinishBtn: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 32,
+    marginBottom: 40,
+    paddingVertical: 16,
+    borderRadius: 16,
+    gap: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  inlineFinishText: { color: '#FFF', fontFamily: Fonts?.arabicBold, fontSize: 18 },
+
+  // NEW: Wide Floating Dock
+  floatingDockContainer: { position: 'absolute', bottom: 24, left: 0, right: 0, alignItems: 'center', zIndex: 100, paddingHorizontal: 20 },
+  navDock: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', width: '100%', maxWidth: 500, padding: 8, borderRadius: 24, borderWidth: 1, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 20, elevation: 10 },
+
+  dockBtnPrev: { flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, gap: 8 },
+  dockBtnDisabled: { opacity: 0.4 },
+  dockBtnTextPrev: { fontFamily: Fonts?.arabicSemiBold, fontSize: 15 },
+
+  dockCounter: { alignItems: 'center' },
+  dockCounterText: { fontFamily: Fonts?.arabicBold, fontSize: 18, fontVariant: ['tabular-nums'] },
+
+  dockBtnNext: { flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 16, gap: 8, minWidth: 110, justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 3 },
+  dockBtnTextNext: { color: '#FFF', fontFamily: Fonts?.arabicBold, fontSize: 15 },
+
+  // Modals (kept same)
+  modalOverlay: { flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
+  closeModal: { position: 'absolute', top: 50, right: 30, zIndex: 10 },
+  modalImage: { width: '100%', height: '80%' },
+  resultModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: 24 },
+  resultPopup: { borderRadius: 24, padding: 32, alignItems: 'center' },
+  trophyIcon: { marginBottom: 16 },
+  resultTitle: { fontSize: 24, fontFamily: Fonts?.arabicBold, marginBottom: 24 },
+  resultDetails: { alignItems: 'center', width: '100%', marginBottom: 32 },
+  resultScore: { fontSize: 56, fontFamily: Fonts?.arabicBold, marginBottom: 4 },
+  resultLabel: { fontSize: 16, fontFamily: Fonts?.arabic },
+  closeResultButton: { width: '100%', paddingVertical: 16, borderRadius: 16, alignItems: 'center' },
+  closeResultText: { color: '#FFF', fontFamily: Fonts?.arabicBold, fontSize: 16 },
+
+  // Previous Result
+  resultScrollContent: { padding: 20, paddingBottom: 40 },
+  resultCard: { padding: 32, borderRadius: 24, alignItems: 'center', borderWidth: 1, marginBottom: 24 },
+  scoreCircle: { alignItems: 'center', marginBottom: 16 },
+  scoreValue: { fontSize: 48, fontFamily: Fonts?.arabicBold },
+  scoreLabel: { fontSize: 14, fontFamily: Fonts?.arabic },
+  resultMessage: { fontSize: 16, fontFamily: Fonts?.arabic, marginBottom: 8 },
+
+  mistakesSection: { gap: 16 },
+  sectionHeader: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 8 },
+  sectionTitle: { fontSize: 18, fontFamily: Fonts?.arabicBold },
+  mistakeCard: { padding: 20, borderRadius: 20, borderWidth: 1, gap: 16 },
+  mistakeImageContainer: { width: '100%', height: 150, borderRadius: 12, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.03)' },
+  mistakeImage: { width: '100%', height: '100%' },
+  mistakeQuestion: { fontSize: 16, fontFamily: Fonts?.arabicSemiBold, textAlign: 'right', lineHeight: 26 },
+  correctionRow: { flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 12, padding: 12 },
+  correctionItem: { flex: 1, alignItems: 'center' },
+  correctionLabel: { fontSize: 12, fontFamily: Fonts?.arabic, marginBottom: 4 },
+  correctionValue: { fontSize: 16, fontFamily: Fonts?.arabicBold },
+  correctionDivider: { width: 1, height: '80%', marginHorizontal: 8 },
+});

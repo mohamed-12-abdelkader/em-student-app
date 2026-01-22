@@ -1,21 +1,22 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Dimensions,
-    Modal,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 
 import { Colors, Fonts } from '@/constants/theme';
@@ -26,6 +27,7 @@ import storage from '@/utils/storage';
 interface ExamChoice {
   id: number;
   text?: string;
+  is_correct?: boolean;
 }
 
 interface ExamQuestion {
@@ -219,7 +221,7 @@ const shuffleQuestions = (questions: ExamQuestion[]) => {
 };
 
 export default function LectureExamScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, isComprehensive } = useLocalSearchParams<{ id?: string; isComprehensive?: string }>();
   const colorScheme = useColorScheme() ?? 'light';
   const colors = Colors[colorScheme];
   const screenWidth = Dimensions.get('window').width;
@@ -266,7 +268,7 @@ export default function LectureExamScreen() {
   const remainingSecondsRef = useRef<number | null>(null);
   const [imageModalVisible, setImageModalVisible] = useState(false);
   const [modalImageUri, setModalImageUri] = useState<string | null>(null);
-  
+
   // Teacher states
   const [isTeacher, setIsTeacher] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -301,6 +303,103 @@ export default function LectureExamScreen() {
       if (isTeacher || isAdmin) {
         return;
       }
+
+      // Check if it's a comprehensive exam start
+      if (isComprehensive === 'true') {
+        try {
+          if (showSpinner) {
+            setLoading(true);
+          } else {
+            setRefreshing(true);
+          }
+          setError(null);
+
+          const token = await storage.getItem('token');
+          const response = await baseUrl.post(
+            `api/exams/${examId}/start`,
+            {}, // Empty body as per assumption
+            token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+          );
+
+          const data = response.data;
+          console.log('Comprehensive Exam Start response:', data);
+
+          // Map questions
+          const formattedQuestions = (data.questions || []).map((q: any) => ({
+            id: q.id,
+            text: q.questionText, // map questionText to text
+            question_text: q.questionText,
+            questionText: q.questionText,
+            type: q.type,
+            image: q.questionImage,
+            questionImage: q.questionImage,
+            // Construct choices for UI
+            choices: [
+              { id: 'A', text: q.optionA, is_correct: false },
+              { id: 'B', text: q.optionB, is_correct: false },
+              { id: 'C', text: q.optionC, is_correct: false },
+              { id: 'D', text: q.optionD, is_correct: false },
+            ],
+            // Map separate options if needed by UI
+            optionA: q.optionA,
+            optionB: q.optionB,
+            optionC: q.optionC,
+            optionD: q.optionD,
+            option_a: q.optionA,
+            option_b: q.optionB,
+            option_c: q.optionC,
+            option_d: q.optionD,
+          }));
+
+          setQuestions(formattedQuestions);
+          setExamTitle(data.examTitle || 'الامتحان الشامل');
+
+          setExamSession({
+            title: data.examTitle,
+            durationMinutes: data.durationMinutes,
+            startedAt: data.startedAt,
+            timeLimitEnabled: !!data.durationMinutes,
+            timeLimitMinutes: data.durationMinutes,
+          });
+
+          if (data.attemptId) {
+            setAttemptInfo({
+              attemptId: data.attemptId,
+              remainingSeconds: data.durationMinutes ? data.durationMinutes * 60 : undefined,
+              timeLimitMinutes: data.durationMinutes
+            });
+            setAttemptStatus('in_progress');
+          }
+
+          // Initialize timer
+          if (data.durationMinutes) {
+            const initialSeconds = data.durationMinutes * 60;
+            setRemainingSeconds(initialSeconds);
+            remainingSecondsRef.current = initialSeconds;
+          } else {
+            setRemainingSeconds(null);
+            remainingSecondsRef.current = null;
+          }
+
+          setExamWindowState('ready'); // Assume ready since we just started it
+          setAttemptMessage(null);
+          setSubmitResult(null);
+          setCurrentQuestionIndex(0);
+          setStudentAnswers({});
+
+        } catch (err: any) {
+          console.error('Error starting comprehensive exam:', err);
+          setError(err?.response?.data?.message || 'حدث خطأ أثناء بدء الامتحان.');
+        } finally {
+          if (showSpinner) {
+            setLoading(false);
+          } else {
+            setRefreshing(false);
+          }
+        }
+        return;
+      }
+
       try {
         if (showSpinner) {
           setLoading(true);
@@ -309,14 +408,14 @@ export default function LectureExamScreen() {
         }
         setError(null);
         const response = await baseUrl.get<ExamDetailsResponse>(
-          `api/questions/lecture-exam/${examId}/details`
+          `api/exams/${examId}`
         );
-        
+
         console.log('Exam details response:', response.data);
         const fetchedQuestions = response.data?.questions ?? [];
         console.log('Fetched questions:', fetchedQuestions);
         console.log('Questions count:', fetchedQuestions.length);
-        
+
         // Format questions to handle image type questions properly
         const formattedQuestions = fetchedQuestions.map((q: any) => ({
           id: q.id,
@@ -330,10 +429,10 @@ export default function LectureExamScreen() {
           grade: q.grade || 1,
           choices: Array.isArray(q.choices)
             ? q.choices.map((c: any) => ({
-                id: c.id,
-                text: c.text || '',
-                is_correct: c.is_correct || false,
-              }))
+              id: c.id,
+              text: c.text || '',
+              is_correct: c.is_correct || false,
+            }))
             : [],
           // For image questions, map choices to optionA, optionB, etc.
           optionA: q.choices && q.choices[0] ? q.choices[0].text : null,
@@ -345,16 +444,16 @@ export default function LectureExamScreen() {
           option_c: q.choices && q.choices[2] ? q.choices[2].text : null,
           option_d: q.choices && q.choices[3] ? q.choices[3].text : null,
         }));
-        
+
         // Shuffle for students only
         const shuffledQuestions = shuffleQuestions(formattedQuestions);
         console.log('Formatted and shuffled questions:', shuffledQuestions);
         console.log('Formatted questions count:', shuffledQuestions.length);
         setQuestions(shuffledQuestions);
-        
+
         const examTitleText = response.data?.title || response.data?.lecture_title || response.data?.exam?.title || 'امتحان المحاضرة';
         setExamTitle(examTitleText);
-        
+
         // Set exam session info for students
         if (response.data?.exam) {
           setExamSession({
@@ -374,7 +473,7 @@ export default function LectureExamScreen() {
             timeLimitMinutes: null,
           });
         }
-        
+
         setStudentAnswers({});
         setCurrentQuestionIndex(0);
         const payload = response.data;
@@ -411,15 +510,15 @@ export default function LectureExamScreen() {
           payload?.meta?.releaseInfo ||
           (latestResult?.releaseReason
             ? {
-                releaseReason: latestResult.releaseReason,
-                showAnswers: latestResult.showAnswers,
-              }
+              releaseReason: latestResult.releaseReason,
+              showAnswers: latestResult.showAnswers,
+            }
             : null);
         const normalizedReleaseInfo = nextReleaseInfo
           ? {
-              ...nextReleaseInfo,
-              policyLabel: nextReleaseInfo.policyLabel || getReleaseReasonLabel(nextReleaseInfo.releaseReason),
-            }
+            ...nextReleaseInfo,
+            policyLabel: nextReleaseInfo.policyLabel || getReleaseReasonLabel(nextReleaseInfo.releaseReason),
+          }
           : null;
         setReleaseInfo(normalizedReleaseInfo);
         const allowMultiple =
@@ -456,12 +555,12 @@ export default function LectureExamScreen() {
         }
       }
     },
-    [examId, isTeacher, isAdmin]
+    [examId, isTeacher, isAdmin, isComprehensive]
   );
 
   // Wait for role check to complete before fetching
   const [roleChecked, setRoleChecked] = useState(false);
-  
+
   // Check if user is student - MUST run first before any fetch
   useEffect(() => {
     const checkUserRole = async () => {
@@ -494,7 +593,7 @@ export default function LectureExamScreen() {
       setError(null);
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
       const token = await storage.getItem('token');
-      
+
       // Use POST to start a new attempt
       const res = await baseUrl.post<{
         attemptId: number;
@@ -507,39 +606,39 @@ export default function LectureExamScreen() {
         {},
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
       );
-      
+
       const data = res.data || {};
-      
+
       // Save attemptId and set status first
       if (data.attemptId) {
         setAttemptInfo({ attemptId: data.attemptId });
         setAttemptStatus('in_progress');
       }
-      
+
       // Setup exam session info
       setExamSession({
         title: data.examTitle || 'الامتحان الشامل',
         durationMinutes: data.durationMinutes,
         startedAt: data.startedAt || new Date().toISOString(),
       });
-      
+
       // Setup questions
       const fetchedQuestions = data.questions || [];
       setQuestions(fetchedQuestions);
       setExamTitle(data.examTitle || 'الامتحان الشامل');
-      
+
       // Setup timer - convert minutes to seconds
       const initialSeconds = data.durationMinutes ? data.durationMinutes * 60 : null;
-      
+
       // Clear any existing timer interval first
       if (timerIntervalRef.current) {
         clearInterval(timerIntervalRef.current);
         timerIntervalRef.current = null;
       }
-      
+
       // Reset timer expired flag
       timerExpiredRef.current = false;
-      
+
       // Set remaining seconds and ref - this will trigger the timer useEffect
       // Make sure to set this after attemptStatus is set to 'in_progress'
       if (initialSeconds !== null && initialSeconds > 0) {
@@ -549,40 +648,40 @@ export default function LectureExamScreen() {
         setRemainingSeconds(null);
         remainingSecondsRef.current = null;
       }
-      
+
       setSubmitResult(null);
       setStudentAnswers({});
       setCurrentQuestionIndex(0);
     } catch (err: any) {
       console.error('Error fetching exam for student:', err);
-      
+
       // Check if there's a previous attempt in the error response
       const errorData = err?.response?.data || {};
       const previousAttempt = errorData.previousAttempt;
-      
+
       if (previousAttempt) {
         // If there's a previous attempt, show the result instead of error
         const wrongCount = previousAttempt.wrongQuestions?.length || 0;
         const correctCount = previousAttempt.maxGrade - wrongCount;
-        
+
         // Transform wrongQuestions to match the expected format
         const transformedWrongQuestions = (previousAttempt.wrongQuestions || []).map((wrong: any) => {
           // Get the correct answer text based on the letter
           const correctAnswerLetter = wrong.correctAnswer;
           const yourAnswerLetter = wrong.yourAnswer;
-          
-          const correctAnswerText = 
+
+          const correctAnswerText =
             correctAnswerLetter === 'A' ? wrong.optionA :
-            correctAnswerLetter === 'B' ? wrong.optionB :
-            correctAnswerLetter === 'C' ? wrong.optionC :
-            correctAnswerLetter === 'D' ? wrong.optionD : '';
-          
-          const yourAnswerText = 
+              correctAnswerLetter === 'B' ? wrong.optionB :
+                correctAnswerLetter === 'C' ? wrong.optionC :
+                  correctAnswerLetter === 'D' ? wrong.optionD : '';
+
+          const yourAnswerText =
             yourAnswerLetter === 'A' ? wrong.optionA :
-            yourAnswerLetter === 'B' ? wrong.optionB :
-            yourAnswerLetter === 'C' ? wrong.optionC :
-            yourAnswerLetter === 'D' ? wrong.optionD : '';
-          
+              yourAnswerLetter === 'B' ? wrong.optionB :
+                yourAnswerLetter === 'C' ? wrong.optionC :
+                  yourAnswerLetter === 'D' ? wrong.optionD : '';
+
           return {
             questionId: wrong.questionId,
             questionText: wrong.questionText || null,
@@ -591,7 +690,7 @@ export default function LectureExamScreen() {
             yourChoice: { text: yourAnswerText },
           };
         });
-        
+
         setSubmitResult({
           attemptId: previousAttempt.attemptId,
           totalGrade: previousAttempt.totalGrade,
@@ -603,10 +702,10 @@ export default function LectureExamScreen() {
           answersVisibleAt: previousAttempt.answersVisibleAt,
           wrongQuestions: transformedWrongQuestions,
         });
-        
+
         // Set attempt status to already_submitted
         setAttemptStatus('already_submitted');
-        
+
         // Fetch exam info for title
         try {
           const AsyncStorage = require('@react-native-async-storage/async-storage').default;
@@ -633,7 +732,7 @@ export default function LectureExamScreen() {
             startedAt: previousAttempt.submittedAt,
           });
         }
-        
+
         // Don't show alert, just display the result
         // The result will be shown in the UI automatically
       } else {
@@ -655,7 +754,7 @@ export default function LectureExamScreen() {
       setError(null);
       const token = await storage.getItem('token');
       const res = await baseUrl.get<{ questions?: ExamQuestion[]; title?: string; exam?: { title?: string } }>(
-        `/api/questions/lecture-exam/${examId}/details`,
+        `/api/exams/${examId}`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
       );
       const questionsData = res.data.questions || [];
@@ -666,10 +765,10 @@ export default function LectureExamScreen() {
         grade: (q as any).grade || 1,
         choices: Array.isArray(q.choices)
           ? q.choices.map((c) => ({
-              id: c.id,
-              text: c.text || '',
-              is_correct: (c as any).is_correct || false,
-            }))
+            id: c.id,
+            text: c.text || '',
+            is_correct: c.is_correct || false,
+          }))
           : [],
       }));
       setQuestions(formattedQuestions);
@@ -686,7 +785,7 @@ export default function LectureExamScreen() {
 
   useEffect(() => {
     if (!roleChecked || !examId) return;
-    
+
     if (isStudentUser) {
       // For students, first fetch exam details to get questions
       fetchExamDetails();
@@ -766,7 +865,7 @@ export default function LectureExamScreen() {
     // Only run timer when exam is in progress and we have remaining seconds
     if (attemptStatus !== 'in_progress' || remainingSeconds === null || remainingSeconds <= 0 || submitResult) {
       timerExpiredRef.current = false;
-      
+
       // If time is already up and exam is in progress, submit immediately
       if (attemptStatus === 'in_progress' && remainingSeconds !== null && remainingSeconds <= 0 && !timerExpiredRef.current && !submitResult) {
         timerExpiredRef.current = true;
@@ -777,7 +876,7 @@ export default function LectureExamScreen() {
       }
       return;
     }
-    
+
     // Start countdown timer
     timerIntervalRef.current = setInterval(() => {
       setRemainingSeconds((prev) => {
@@ -795,13 +894,13 @@ export default function LectureExamScreen() {
           remainingSecondsRef.current = 0;
           return 0;
         }
-        
+
         const newValue = prev - 1;
         remainingSecondsRef.current = newValue;
         return newValue;
       });
     }, 1000);
-    
+
     return () => {
       if (timerIntervalRef.current) {
         clearInterval(timerIntervalRef.current);
@@ -863,15 +962,15 @@ export default function LectureExamScreen() {
     setTimeout(() => {
       if (questionCardY.current > 0) {
         // Use the stored y position from onLayout
-        scrollViewRef.current?.scrollTo({ 
+        scrollViewRef.current?.scrollTo({
           y: Math.max(0, questionCardY.current - 30), // Subtract 30 for padding
-          animated: true 
+          animated: true
         });
       } else {
         // Fallback: scroll to estimated position after the 3 sections
-        scrollViewRef.current?.scrollTo({ 
-          y: 350, 
-          animated: true 
+        scrollViewRef.current?.scrollTo({
+          y: 350,
+          animated: true
         });
       }
     }, 200);
@@ -941,47 +1040,47 @@ export default function LectureExamScreen() {
     try {
       setLoading(true);
       setError(null);
-      
+
       // Fetch exam details which should include latestResult
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
       const token = await storage.getItem('token');
-      
+
       // Try to get exam details which includes latestResult
       const response = await baseUrl.get<ExamDetailsResponse>(
         `api/questions/lecture-exam/${examId}/details`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
       );
-      
+
       const payload = response.data;
       const latestResult = payload?.latestResult ?? null;
-      
+
       if (latestResult) {
         setSubmitResult(latestResult);
         setShowResultModal(false); // Don't show modal, show full result view
-        
+
         // Set exam title and other info
         setExamTitle(
           payload?.title || payload?.lecture_title || payload?.exam?.title || 'الامتحان الشامل'
         );
-        
+
         // Set release info
         const nextReleaseInfo =
           payload?.releaseInfo ||
           payload?.meta?.releaseInfo ||
           (latestResult?.releaseReason
             ? {
-                releaseReason: latestResult.releaseReason,
-                showAnswers: latestResult.showAnswers,
-              }
+              releaseReason: latestResult.releaseReason,
+              showAnswers: latestResult.showAnswers,
+            }
             : null);
         const normalizedReleaseInfo = nextReleaseInfo
           ? {
-              ...nextReleaseInfo,
-              policyLabel: nextReleaseInfo.policyLabel || getReleaseReasonLabel(nextReleaseInfo.releaseReason),
-            }
+            ...nextReleaseInfo,
+            policyLabel: nextReleaseInfo.policyLabel || getReleaseReasonLabel(nextReleaseInfo.releaseReason),
+          }
           : null;
         setReleaseInfo(normalizedReleaseInfo);
-        
+
         // Set attempt status
         setAttemptStatus('already_submitted');
       } else {
@@ -1007,27 +1106,27 @@ export default function LectureExamScreen() {
       Alert.alert('خطأ', 'لا توجد محاولة نشطة لتسليمها');
       return;
     }
-    
+
     // Prevent multiple submissions
     if (submitLoading || submitResult) return;
-    
+
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
     const token = await storage.getItem('token');
     if (!token) {
       Alert.alert('يجب تسجيل الدخول لتسليم الامتحان');
       return;
     }
-    
+
     setSubmitLoading(true);
     timerExpiredRef.current = autoSubmit;
-    
+
     try {
       // Convert answers from letters (A, B, C, D) to the required format
       const answersArr = Object.entries(studentAnswers).map(([questionId, answerLetter]) => ({
         questionId: Number(questionId),
         selectedAnswer: answerLetter, // A, B, C, or D
       }));
-      
+
       const res = await baseUrl.post<SubmitExamResponse>(
         `api/exams/${examId}/submit`,
         {
@@ -1036,7 +1135,7 @@ export default function LectureExamScreen() {
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      
+
       // Handle result according to new structure
       const resultData = res.data || {};
       setSubmitResult({
@@ -1050,16 +1149,16 @@ export default function LectureExamScreen() {
         answersVisibleAt: resultData.answersVisibleAt,
         wrongQuestions: resultData.wrongQuestions || [],
       });
-      
+
       setExamSession(null);
       setRemainingSeconds(null);
       setAttemptStatus('submitted');
-      
+
       // Different message based on auto-submit
       let successMessage = autoSubmit
         ? 'تم تسليم الامتحان تلقائياً لانتهاء الوقت'
         : 'تم تسليم الامتحان!';
-      
+
       if (resultData.showAnswers) {
         successMessage += ' يمكنك الآن عرض الإجابات الصحيحة.';
       } else if (resultData.releaseReason === 'scheduled_pending') {
@@ -1068,7 +1167,7 @@ export default function LectureExamScreen() {
           : 'لاحقاً';
         successMessage += ` سيتم إظهار الإجابات في: ${visibleDate}`;
       }
-      
+
       if (!autoSubmit) {
         Alert.alert(successMessage);
       }
@@ -1087,7 +1186,7 @@ export default function LectureExamScreen() {
 
   // Teacher functions
   const openEditModal = (q: ExamQuestion) => {
-    const choices = q.choices && q.choices.length > 0 
+    const choices = q.choices && q.choices.length > 0
       ? q.choices.map((c) => ({ id: c.id, text: c.text || '', is_correct: (c as any).is_correct || false }))
       : [];
     setEditForm({
@@ -1169,7 +1268,7 @@ export default function LectureExamScreen() {
     try {
       const token = await storage.getItem('token');
       await baseUrl.delete(
-        `/api/course/course-exam/question/${deleteModal.qid}`,
+        `/api/exams/${examId}/questions/${deleteModal.qid}`,
         token ? { headers: { Authorization: `Bearer ${token}` } } : {}
       );
       setQuestions((prev) => prev.filter((q) => q.id !== deleteModal.qid));
@@ -1189,12 +1288,12 @@ export default function LectureExamScreen() {
       prev.map((q) =>
         q.id === qid
           ? {
-              ...q,
-              choices: q.choices?.map((c) => ({
-                ...c,
-                is_correct: c.id === cid,
-              })),
-            }
+            ...q,
+            choices: q.choices?.map((c) => ({
+              ...c,
+              is_correct: c.id === cid,
+            })),
+          }
           : q
       )
     );
@@ -1545,216 +1644,223 @@ export default function LectureExamScreen() {
         ) : (isTeacher || isAdmin) && !isStudentUser ? (
           // Teacher view
           <>
-            <View style={styles.headerCard}>
-              <View style={styles.headerIconWrapper}>
-                <MaterialIcons name="quiz" size={32} color="#FFFFFF" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.headerTitle}>{examTitle}</Text>
-                <Text style={styles.headerSubtitle}>لوحة تحكم المدرس</Text>
-              </View>
+            {/* Exam Header */}
+            <View style={[styles.teacherHeaderCard, { shadowColor: colors.primary }]}>
+              <LinearGradient
+                colors={[colors.primary, colors.primary + 'DD']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.teacherHeaderGradient}
+              >
+                <View style={styles.teacherHeaderTop}>
+                  <View style={styles.teacherHeaderIconWrapper}>
+                    <MaterialIcons name="assignment" size={28} color="#FFFFFF" />
+                  </View>
+                  <View style={styles.teacherHeaderInfo}>
+                    <Text style={styles.teacherHeaderTitle}>{examTitle}</Text>
+                    <View style={styles.teacherHeaderBadges}>
+                      <View style={styles.teacherBadge}>
+                        <MaterialIcons name="timer" size={14} color="#FFFFFF" />
+                        <Text style={styles.teacherBadgeText}>
+                          {examSession?.timeLimitMinutes ? `${examSession.timeLimitMinutes} دقيقة` : 'غير محدد'}
+                        </Text>
+                      </View>
+                      <View style={[styles.teacherBadge, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+                        <MaterialIcons name="help" size={14} color="#FFFFFF" />
+                        <Text style={styles.teacherBadgeText}>{questions.length} سؤال</Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Stats Row */}
+                <View style={styles.teacherStatsRow}>
+                  <View style={styles.teacherStatItem}>
+                    <Text style={styles.teacherStatValue}>{questions.reduce((acc, q) => acc + (q.grade || 1), 0)}</Text>
+                    <Text style={styles.teacherStatLabel}>إجمالي الدرجات</Text>
+                  </View>
+                  <View style={styles.teacherStatsDivider} />
+                  <View style={styles.teacherStatItem}>
+                    <Text style={styles.teacherStatValue}>{questions.length}</Text>
+                    <Text style={styles.teacherStatLabel}>عدد الأسئلة</Text>
+                  </View>
+                  <View style={styles.teacherStatsDivider} />
+                  <View style={styles.teacherStatItem}>
+                    <Text style={styles.teacherStatValue}>{examWindowState === 'ready' ? 'نشط' : 'مغلق'}</Text>
+                    <Text style={styles.teacherStatLabel}>الحالة</Text>
+                  </View>
+                </View>
+              </LinearGradient>
             </View>
 
-            {/* Teacher action buttons */}
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+            {/* Action Buttons */}
+            <View style={styles.teacherActionsGrid}>
               <TouchableOpacity
-                style={[styles.submitButton, { backgroundColor: '#43A047', flex: 1, minWidth: 150 }]}
+                style={[styles.teacherActionButton, { backgroundColor: '#E8F5E9', borderColor: '#C8E6C9' }]}
                 onPress={fetchGrades}
               >
-                <MaterialIcons name="grading" size={20} color="#FFFFFF" />
-                <Text style={styles.submitButtonText}>عرض درجات الطلاب</Text>
+                <MaterialIcons name="grading" size={24} color="#2E7D32" />
+                <Text style={[styles.teacherActionButtonText, { color: '#2E7D32' }]}>الدرجات</Text>
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={[styles.submitButton, { backgroundColor: '#FF9800', flex: 1, minWidth: 150 }]}
+                style={[styles.teacherActionButton, { backgroundColor: '#FFF3E0', borderColor: '#FFE0B2' }]}
                 onPress={fetchExamReport}
                 disabled={reportLoading}
               >
                 {reportLoading ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color="#EF6C00" size="small" />
                 ) : (
                   <>
-                    <MaterialIcons name="assessment" size={20} color="#FFFFFF" />
-                    <Text style={styles.submitButtonText}>تقارير الامتحان</Text>
+                    <MaterialIcons name="analytics" size={24} color="#EF6C00" />
+                    <Text style={[styles.teacherActionButtonText, { color: '#EF6C00' }]}>التقرير</Text>
                   </>
                 )}
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={[styles.submitButton, { backgroundColor: '#9333EA', flex: 1, minWidth: 150 }]}
+                style={[styles.teacherActionButton, { backgroundColor: '#F3E5F5', borderColor: '#E1BEE7' }]}
                 onPress={() => setAddImageModal({ open: true })}
               >
-                <MaterialIcons name="add-photo-alternate" size={20} color="#FFFFFF" />
-                <Text style={styles.submitButtonText}>إضافة أسئلة كصور</Text>
+                <MaterialIcons name="add-photo-alternate" size={24} color="#7B1FA2" />
+                <Text style={[styles.teacherActionButtonText, { color: '#7B1FA2' }]}>صور</Text>
               </TouchableOpacity>
             </View>
 
-            {/* Questions list for teacher */}
+            {/* Questions List Header */}
+            <View style={styles.contentHeaderRow}>
+              <Text style={[styles.contentHeaderTitle, { color: colors.text }]}>أسئلة الامتحان</Text>
+              <View style={styles.contentHeaderBadge}>
+                <Text style={styles.contentHeaderBadgeText}>{questions.length}</Text>
+              </View>
+            </View>
+
+            {/* Questions List */}
             {questions.length > 0 ? (
-              <View style={{ gap: 16 }}>
+              <View style={styles.teacherQuestionsList}>
                 {questions.map((q, idx) => (
-                  <View key={q.id} style={[styles.questionCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, shadowColor: colors.shadow }]}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-                      <View style={{ flex: 1 }}>
-                        {q.text || q.question_text || q.questionText ? (
-                          <Text style={[styles.questionTitle, { fontSize: 18, marginBottom: 8, color: colors.text }]}>
-                            {idx + 1}. {q.text || q.question_text || q.questionText}
-                          </Text>
-                        ) : q.image || q.question_image || q.questionImage ? (
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                            <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#F3E5F5' }}>
-                              <Text style={{ color: colorScheme === 'dark' ? colors.primary : '#9333EA', fontSize: 12 }}>سؤال بصورة</Text>
-                            </View>
-                            <Text style={[styles.questionTitle, { fontSize: 18, color: colors.text }]}>{idx + 1}</Text>
-                          </View>
-                        ) : (
-                          <Text style={[styles.questionTitle, { fontSize: 18, marginBottom: 8, color: colors.text }]}>
-                            {idx + 1}. سؤال {idx + 1}
-                          </Text>
-                        )}
-                        {(q.image || q.question_image || q.questionImage) && (
-                          <View style={{ marginTop: 12, marginBottom: 8, marginLeft: -20, marginRight: -20, width: screenWidth }}>
-                            <Image
-                              source={{ uri: q.image || q.question_image || q.questionImage }}
-                              style={{ width: screenWidth, height: 300 }}
-                              contentFit="contain"
-                            />
-                          </View>
-                        )}
+                  <View key={q.id} style={[styles.teacherQuestionCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+                    {/* Card Header & Actions */}
+                    <View style={styles.teacherQCardHeader}>
+                      <View style={styles.teacherQNumberBadge}>
+                        <Text style={styles.teacherQNumberText}>{idx + 1}</Text>
                       </View>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={styles.teacherQCardActions}>
                         <TouchableOpacity
-                          style={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 10,
-                            backgroundColor: '#9333EA',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            shadowColor: '#9333EA',
-                            shadowOffset: { width: 0, height: 2 },
-                            shadowOpacity: 0.3,
-                            shadowRadius: 4,
-                            elevation: 3,
-                          }}
+                          style={[styles.teacherQActionBtn, { backgroundColor: '#F3E5F5' }]}
                           onPress={() => setAddQuestionImageModal({ open: true, questionId: q.id })}
                         >
-                          <MaterialIcons name="add-photo-alternate" size={20} color="#FFFFFF" />
+                          <MaterialIcons name="add-photo-alternate" size={18} color="#7B1FA2" />
                         </TouchableOpacity>
                         <TouchableOpacity
-                          style={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 10,
-                            backgroundColor: '#FFB300',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            shadowColor: '#FFB300',
-                            shadowOffset: { width: 0, height: 2 },
-                            shadowOpacity: 0.3,
-                            shadowRadius: 4,
-                            elevation: 3,
-                          }}
+                          style={[styles.teacherQActionBtn, { backgroundColor: '#E3F2FD' }]}
                           onPress={() => openEditModal(q)}
                         >
-                          <MaterialIcons name="edit" size={20} color="#FFFFFF" />
+                          <MaterialIcons name="edit" size={18} color="#1976D2" />
                         </TouchableOpacity>
                         <TouchableOpacity
-                          style={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 10,
-                            backgroundColor: colors.error,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            shadowColor: colors.error,
-                            shadowOffset: { width: 0, height: 2 },
-                            shadowOpacity: 0.3,
-                            shadowRadius: 4,
-                            elevation: 3,
-                          }}
+                          style={[styles.teacherQActionBtn, { backgroundColor: '#FFEBEE' }]}
                           onPress={() => setDeleteModal({ open: true, qid: q.id })}
                           disabled={deleting}
                         >
                           {deleting ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
+                            <ActivityIndicator size="small" color="#C62828" />
                           ) : (
-                            <MaterialIcons name="delete" size={20} color="#FFFFFF" />
+                            <MaterialIcons name="delete" size={18} color="#C62828" />
                           )}
                         </TouchableOpacity>
                       </View>
                     </View>
-                    <View style={{ height: 1, backgroundColor: colors.cardBorder, marginVertical: 12 }} />
+
+                    {/* Question Content */}
+                    <View style={styles.teacherQContent}>
+                      {q.text || q.question_text || q.questionText ? (
+                        <Text style={[styles.teacherQText, { color: colors.text }]}>
+                          {q.text || q.question_text || q.questionText}
+                        </Text>
+                      ) : null}
+
+                      {(q.image || q.question_image || q.questionImage) && (
+                        <TouchableOpacity
+                          style={styles.teacherQImageContainer}
+                          onPress={() => {
+                            const uri = q.image || q.question_image || q.questionImage;
+                            if (uri) {
+                              setModalImageUri(uri);
+                              setImageModalVisible(true);
+                            }
+                          }}
+                        >
+                          <Image
+                            source={{ uri: q.image || q.question_image || q.questionImage }}
+                            style={styles.teacherQImage}
+                            contentFit="cover"
+                          />
+                          <View style={styles.imageZoomBadge}>
+                            <MaterialIcons name="zoom-in" size={16} color="#FFFFFF" />
+                          </View>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+
+                    {/* Choices */}
+                    <View style={styles.teacherQDivider} />
                     {q.choices && q.choices.length > 0 ? (
-                      <View style={{ gap: 8 }}>
+                      <View style={styles.teacherQChoices}>
                         {q.choices.map((choice, cidx) => {
-                          const isCorrect = (choice as any).is_correct || false;
+                          const isCorrect = choice.is_correct || false;
                           const isPending = pendingCorrect[q.id] === choice.id;
-                          const choiceBgColor = isCorrect 
-                            ? (colorScheme === 'dark' ? 'rgba(52, 211, 153, 0.2)' : '#E8F5E9')
-                            : colors.surfaceVariant;
-                          const choiceBorderColor = isCorrect 
-                            ? (colorScheme === 'dark' ? colors.success : '#C8E6C9')
-                            : colors.cardBorder;
                           return (
-                            <View
+                            <TouchableOpacity
                               key={choice.id || cidx}
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                padding: 14,
-                                borderRadius: 12,
-                                backgroundColor: choiceBgColor,
-                                borderWidth: 1,
-                                borderColor: choiceBorderColor,
-                              }}
+                              style={[
+                                styles.teacherQChoiceRow,
+                                isCorrect && styles.teacherQChoiceCorrect,
+                                { borderColor: isCorrect ? '#43A047' : colors.cardBorder }
+                              ]}
+                              onPress={() => handleSetCorrect(q.id, choice.id)}
+                              disabled={isPending || isCorrect}
                             >
-                              <Text style={{ fontSize: 16, fontWeight: isCorrect ? 'bold' : 'normal', color: isCorrect ? colors.success : colors.text, flex: 1, textAlign: 'right' }}>
-                                {String.fromCharCode(65 + cidx)}. {choice.text || ''}
+                              <View style={[styles.teacherQChoiceRadio, isCorrect && { borderColor: '#43A047' }]}>
+                                {isCorrect ? (
+                                  <View style={styles.teacherQChoiceRadioInner} />
+                                ) : null}
+                              </View>
+                              <Text style={[
+                                styles.teacherQChoiceText,
+                                { color: isCorrect ? '#2E7D32' : colors.secondary }
+                              ]}>
+                                {choice.text || 'بدون نص'}
                               </Text>
-                              <TouchableOpacity
-                                style={{
-                                  width: 36,
-                                  height: 36,
-                                  borderRadius: 10,
-                                  backgroundColor: isCorrect || isPending ? colors.success : colors.cardBorder,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  marginLeft: 10,
-                                  shadowColor: isCorrect || isPending ? colors.success : colors.shadow,
-                                  shadowOffset: { width: 0, height: 2 },
-                                  shadowOpacity: 0.2,
-                                  shadowRadius: 4,
-                                  elevation: 2,
-                                }}
-                                onPress={() => handleSetCorrect(q.id, choice.id)}
-                                disabled={isPending || isCorrect}
-                              >
-                                <MaterialIcons
-                                  name={isCorrect || isPending ? 'check-circle' : 'radio-button-unchecked'}
-                                  size={22}
-                                  color="#FFFFFF"
-                                />
-                              </TouchableOpacity>
-                            </View>
+                              {isPending && <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 'auto' }} />}
+                            </TouchableOpacity>
                           );
                         })}
                       </View>
                     ) : (
-                      <View style={{ padding: 14, backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FFF3E0', borderRadius: 12, borderWidth: 1, borderColor: colorScheme === 'dark' ? colors.cardBorder : '#FFE0B2' }}>
-                        <Text style={{ color: colorScheme === 'dark' ? colors.warning : '#E65100', fontSize: 14, textAlign: 'right' }}>
-                          هذا السؤال يتطلب إجابة كتابية أو لا توجد اختيارات متاحة.
-                        </Text>
+                      <View style={styles.teacherQNoChoices}>
+                        <MaterialIcons name="text-fields" size={20} color={colors.secondary} />
+                        <Text style={[styles.teacherQNoChoicesText, { color: colors.secondary }]}>سؤال مقالي (بدون اختيارات)</Text>
                       </View>
                     )}
+
+                    <View style={styles.teacherQFooter}>
+                      <Text style={styles.teacherQGrade}>
+                        الدرجة: {q.grade || 1}
+                      </Text>
+                    </View>
                   </View>
                 ))}
               </View>
             ) : (
               <View style={styles.fullCenter}>
-                <MaterialIcons name="quiz" size={48} color="#B0BEC5" />
-                <Text style={styles.errorTitle}>لا توجد أسئلة</Text>
-                <Text style={styles.errorSubtitle}>لم يتم العثور على أسئلة في هذا الامتحان.</Text>
-                <TouchableOpacity style={styles.retryButton} onPress={fetchQuestionsForTeacher}>
-                  <Text style={styles.retryButtonText}>إعادة تحميل</Text>
+                <View style={[styles.emptyStateIcon, { backgroundColor: '#F5F7FB' }]}>
+                  <MaterialIcons name="post-add" size={48} color="#B0BEC5" />
+                </View>
+                <Text style={[styles.errorTitle, { marginTop: 16 }]}>لا توجد أسئلة</Text>
+                <Text style={styles.errorSubtitle}>لم تتم إضافة أسئلة لهذا الامتحان بعد.</Text>
+                <TouchableOpacity style={[styles.retryButton, { marginTop: 16 }]} onPress={fetchQuestionsForTeacher}>
+                  <Text style={styles.retryButtonText}>تحديث</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -1858,7 +1964,7 @@ export default function LectureExamScreen() {
                   </View>
                   <Text style={styles.wrongAnswersTitle}>الأسئلة الخاطئة</Text>
                 </View>
-                
+
                 <View style={styles.wrongQuestionsList}>
                   {submitResult.wrongQuestions.map((wrong, index) => (
                     <View key={wrong.questionId} style={styles.wrongQuestionCard}>
@@ -1866,14 +1972,14 @@ export default function LectureExamScreen() {
                       <View style={styles.wrongQuestionBadge}>
                         <Text style={styles.wrongQuestionBadgeText}>{index + 1}</Text>
                       </View>
-                      
+
                       {/* Question Text */}
                       {wrong.questionText && (
                         <Text style={styles.wrongQuestionText}>
                           {wrong.questionText}
                         </Text>
                       )}
-                      
+
                       {/* Question Image */}
                       {wrong.questionImage && (
                         <TouchableOpacity
@@ -1898,7 +2004,7 @@ export default function LectureExamScreen() {
                           </View>
                         </TouchableOpacity>
                       )}
-                      
+
                       {/* Your Answer */}
                       <View style={styles.answerBoxWrong}>
                         <View style={styles.answerBoxHeader}>
@@ -1909,7 +2015,7 @@ export default function LectureExamScreen() {
                           {wrong.yourChoice?.text || 'لم تجب'}
                         </Text>
                       </View>
-                      
+
                       {/* Correct Answer */}
                       <View style={styles.answerBoxCorrect}>
                         <View style={styles.answerBoxHeader}>
@@ -1978,7 +2084,7 @@ export default function LectureExamScreen() {
                 {/* Main Result Card - Similar to ComprehensiveExam */}
                 <View style={styles.resultMainCard}>
                   <Text style={styles.resultMainTitle}>نتيجتك النهائية</Text>
-                  
+
                   {/* Circular Progress - Similar to ComprehensiveExam */}
                   <View style={styles.circularProgressContainer}>
                     <View style={styles.circularProgressWrapper}>
@@ -1989,32 +2095,32 @@ export default function LectureExamScreen() {
                         من {submitResult?.maxGrade || 100}
                       </Text>
                       <Text style={styles.circularProgressPercent}>
-                        ({submitResult && submitResult.maxGrade 
-                          ? Math.round((submitResult.totalGrade / submitResult.maxGrade) * 100) 
+                        ({submitResult && submitResult.maxGrade
+                          ? Math.round((submitResult.totalGrade / submitResult.maxGrade) * 100)
                           : 0}%)
                       </Text>
                     </View>
                   </View>
-                  
+
                   <Text style={styles.wrongCountText}>
                     عدد الأسئلة الخاطئة: {submitResult?.wrongQuestions?.length || 0}
                   </Text>
-                  
+
                   {releaseInfo && (
                     <Text style={styles.releaseInfoText}>
-                      {releaseInfo.releaseReason === 'immediate' 
-                        ? 'تم إظهار الإجابات فوراً' 
-                        : releaseInfo.releaseReason === 'scheduled_release' 
-                          ? 'تم إظهار الإجابات في الموعد المحدد' 
+                      {releaseInfo.releaseReason === 'immediate'
+                        ? 'تم إظهار الإجابات فوراً'
+                        : releaseInfo.releaseReason === 'scheduled_release'
+                          ? 'تم إظهار الإجابات في الموعد المحدد'
                           : 'تم إظهار الإجابات بعد المدة المحددة'}
                     </Text>
                   )}
                 </View>
               </>
-            ) : (examSession || (questions.length > 0 && !submitResult)) ? (
+            ) : attemptStatus === 'in_progress' ? (
               <>
                 {/* Timer Card - Similar to ComprehensiveExam */}
-                {examSession && currentAttempt && remainingSeconds !== null && remainingSeconds > 0 && (
+                {examSession && attemptInfo && remainingSeconds !== null && remainingSeconds > 0 && (
                   <View style={[
                     styles.timerCard,
                     remainingSeconds < 300 && { backgroundColor: '#FEE2E2', borderColor: '#DC2626' }
@@ -2038,7 +2144,7 @@ export default function LectureExamScreen() {
                     )}
                   </View>
                 )}
-                
+
                 {/* Progress Card - Similar to ComprehensiveExam */}
                 <View style={styles.progressCard}>
                   <View style={styles.progressHeader}>
@@ -2051,11 +2157,11 @@ export default function LectureExamScreen() {
                   </View>
                   <View style={styles.progressBarTrack}>
                     <View style={[
-                      styles.progressBarFill, 
+                      styles.progressBarFill,
                       { width: `${(Object.keys(studentAnswers).length / questions.length) * 100}%` }
                     ]} />
                   </View>
-                  
+
                   {/* Pagination - Similar to ComprehensiveExam */}
                   <View style={styles.paginationContainer}>
                     <Text style={styles.paginationTitle}>التنقل السريع</Text>
@@ -2094,7 +2200,7 @@ export default function LectureExamScreen() {
                 </View>
 
                 {questions.length > 0 && currentQuestion && (
-                  <View 
+                  <View
                     ref={questionCardRef}
                     style={styles.questionCard}
                     onLayout={(event) => {
@@ -2139,8 +2245,8 @@ export default function LectureExamScreen() {
                         }}
                       >
                         <Image
-                          source={{ 
-                            uri: currentQuestion.questionImage || currentQuestion.image || currentQuestion.question_image 
+                          source={{
+                            uri: currentQuestion.questionImage || currentQuestion.image || currentQuestion.question_image
                           }}
                           style={styles.questionImage}
                           contentFit="contain"
@@ -2237,7 +2343,7 @@ export default function LectureExamScreen() {
                       السابق
                     </Text>
                   </TouchableOpacity>
-                  
+
                   {/* Submit Button - Only shows when all questions answered */}
                   {Object.keys(studentAnswers).length === questions.length && (
                     <TouchableOpacity
@@ -2255,7 +2361,7 @@ export default function LectureExamScreen() {
                       )}
                     </TouchableOpacity>
                   )}
-                  
+
                   <TouchableOpacity
                     style={[
                       styles.navButton,
@@ -2270,10 +2376,10 @@ export default function LectureExamScreen() {
                     ]}>
                       {currentQuestionIndex === totalQuestions - 1 ? 'آخر سؤال' : 'التالي'}
                     </Text>
-                    <MaterialIcons 
-                      name="arrow-forward" 
-                      size={20} 
-                      color={currentQuestionIndex === totalQuestions - 1 ? '#9CA3AF' : '#1E88E5'} 
+                    <MaterialIcons
+                      name="arrow-forward"
+                      size={20}
+                      color={currentQuestionIndex === totalQuestions - 1 ? '#9CA3AF' : '#1E88E5'}
                     />
                   </TouchableOpacity>
                 </View>
@@ -2364,7 +2470,7 @@ export default function LectureExamScreen() {
           </>
         )}
       </ScrollView>
-      
+
       {/* Image Zoom Modal */}
       <Modal
         visible={imageModalVisible}
@@ -2397,7 +2503,7 @@ export default function LectureExamScreen() {
           <View style={[styles.modalCard, { maxHeight: '90%', width: '95%', backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, borderWidth: 1, alignItems: 'stretch' }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: colors.cardBorder }}>
               <Text style={[styles.modalTitle, { fontSize: 22, color: colors.text, fontWeight: 'bold' }]}>تعديل السؤال</Text>
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={() => setEditModal({ open: false, question: null })}
                 style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceVariant, alignItems: 'center', justifyContent: 'center' }}
               >
@@ -3952,15 +4058,292 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
-  answerBoxText: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#991B1B',
-    backgroundColor: '#FEE2E2',
-    padding: 8,
+  // Teacher View Styles
+  teacherHeaderCard: {
+    borderRadius: 24,
+    marginBottom: 20,
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  teacherHeaderGradient: {
+    padding: 24,
+  },
+  teacherHeaderTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  teacherHeaderIconWrapper: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+  },
+  teacherHeaderInfo: {
+    flex: 1,
+    marginLeft: 16,
+  },
+  teacherHeaderTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    marginBottom: 10,
+    fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'left',
+  },
+  teacherHeaderBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  teacherBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 8,
+    gap: 6,
+  },
+  teacherBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  teacherStatsRow: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderRadius: 16,
+    padding: 16,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  teacherStatItem: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  teacherStatValue: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    marginBottom: 4,
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  teacherStatLabel: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.8)',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  teacherStatsDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  teacherActionsGrid: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 24,
+  },
+  teacherActionButton: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  teacherActionButtonText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  contentHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    paddingHorizontal: 4,
+  },
+  contentHeaderTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  contentHeaderBadge: {
+    backgroundColor: '#E3F2FD',
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  contentHeaderBadgeText: {
+    color: '#1976D2',
+    fontSize: 14,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  teacherQuestionsList: {
+    gap: 16,
+    paddingBottom: 40,
+  },
+  teacherQuestionCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 3, direction: "ltr"
+  },
+  teacherQCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  teacherQNumberBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#F3E5F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  teacherQNumberText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#7B1FA2',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  teacherQCardActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  teacherQActionBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  teacherQContent: {
+    marginBottom: 12,
+  },
+  teacherQText: {
+    fontSize: 16,
+    lineHeight: 24,
     textAlign: 'right',
     fontFamily: Fonts?.arabic || undefined,
+    marginBottom: 8,
+  },
+  teacherQImageContainer: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginTop: 8,
+    backgroundColor: '#F5F5F5',
+    position: 'relative',
+  },
+  teacherQImage: {
+    width: '100%',
+    height: '100%',
+  },
+  imageZoomBadge: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    padding: 6,
+    borderRadius: 6,
+  },
+  teacherQDivider: {
+    height: 1,
+    backgroundColor: '#F0F0F0',
+    marginBottom: 12,
+  },
+  teacherQChoices: {
+    gap: 8,
+  },
+  teacherQChoiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  teacherQChoiceCorrect: {
+    backgroundColor: '#F0FDF4',
+  },
+  teacherQChoiceRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#B0BEC5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 10,
+  },
+  teacherQChoiceRadioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#43A047',
+  },
+  teacherQChoiceText: {
+    flex: 1,
+    fontSize: 14,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  teacherQNoChoices: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    backgroundColor: '#F5F7FB',
+    borderRadius: 12,
+    gap: 8,
+  },
+  teacherQNoChoicesText: {
+    fontSize: 14,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  teacherQFooter: {
+    marginTop: 12,
+    alignItems: 'flex-start',
+  },
+  teacherQGrade: {
+    fontSize: 12,
+    color: '#607D8B',
+    backgroundColor: '#ECEFF1',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  emptyStateIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
   },
 });
 

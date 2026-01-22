@@ -168,7 +168,7 @@ export default function QuestionBankDetailsScreen() {
 
   // Permission Modal States
   const [selectedSubjectForPermission, setSelectedSubjectForPermission] = useState<Subject | null>(null);
-  
+
   const [permissionModalVisible, setPermissionModalVisible] = useState(false);
   const [teachers, setTeachers] = useState<any[]>([]);
   const [selectedTeacher, setSelectedTeacher] = useState<string>('');
@@ -750,7 +750,7 @@ export default function QuestionBankDetailsScreen() {
     setSelectedSubjectForPermission(subject);
     setSelectedTeacher('');
     setPermissionModalVisible(true);
-    
+
     // Fetch teachers
     setTeachersLoading(true);
     try {
@@ -768,7 +768,7 @@ export default function QuestionBankDetailsScreen() {
       });
 
       console.log('Teachers API Response:', response.data);
-      
+
       if (response.data?.teachers) {
         setTeachers(response.data.teachers);
       }
@@ -1113,7 +1113,7 @@ export default function QuestionBankDetailsScreen() {
 
   const totalLessons = useMemo(() => {
     return subjects.reduce((sum, subject) => {
-      const chaptersLessons = subject.chapters?.reduce((chSum, chapter) => 
+      const chaptersLessons = subject.chapters?.reduce((chSum, chapter) =>
         chSum + (chapter.lessons?.length || 0), 0) || 0;
       return sum + chaptersLessons;
     }, 0);
@@ -1128,7 +1128,7 @@ export default function QuestionBankDetailsScreen() {
         <SafeAreaView style={styles.loadingContainer} edges={['top']}>
           <View style={[styles.loadingBlob, styles.loadingBlob1, { backgroundColor: colorScheme === 'dark' ? colors.primary + '15' : 'rgba(59,130,246,0.1)' }]} />
           <View style={[styles.loadingBlob, styles.loadingBlob2, { backgroundColor: colorScheme === 'dark' ? '#8B5CF6' + '15' : 'rgba(139,92,246,0.1)' }]} />
-          
+
           <LinearGradient
             colors={colorScheme === 'dark' ? [colors.cardBackground, colors.surface] : ['#FFFFFF', '#F8FAFC']}
             style={[styles.loadingCard, { borderColor: colors.cardBorder }]}
@@ -1192,7 +1192,7 @@ export default function QuestionBankDetailsScreen() {
     >
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Header */}
-       
+
 
         <ScrollView
           style={styles.scrollView}
@@ -1319,7 +1319,7 @@ export default function QuestionBankDetailsScreen() {
                       const isExpanded = expandedSubjects[subject.id] || false;
                       const chaptersCount = subject.chapters?.length || 0;
                       const lessonsCount = subject.chapters?.reduce((sum, ch) => sum + (ch.lessons?.length || 0), 0) || 0;
-                      
+
                       // Initialize animation if not exists
                       if (!subjectAnimations.current[subject.id]) {
                         subjectAnimations.current[subject.id] = new Animated.Value(isExpanded ? 1 : 0);
@@ -1556,37 +1556,37 @@ export default function QuestionBankDetailsScreen() {
                                                 <View style={[styles.lessonIconWrapper, { backgroundColor: colors.warning + '15' }]}>
                                                   <MaterialIcons name="article" size={18} color={colors.warning} />
                                                 </View>
-                                          <TouchableOpacity
-                                            style={styles.lessonInfo}
-                                            onPress={() => router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })}
-                                            activeOpacity={0.7}
-                                          >
-                                            <Text style={[styles.lessonName, { color: colors.text }]} numberOfLines={1}>
-                                              {lesson.name}
-                                            </Text>
-                                            {lesson.description && (
-                                              <Text style={[styles.lessonDescription, { color: colors.secondary }]} numberOfLines={1}>
-                                                {lesson.description}
-                                              </Text>
-                                            )}
-                                          </TouchableOpacity>
-                                          <View style={styles.lessonActionButtons}>
-                                            <TouchableOpacity
-                                              style={[styles.lessonActionButton, { backgroundColor: colors.primary + '15', borderColor: colors.primary }]}
-                                              onPress={() => openEditLessonModal(lesson)}
-                                              activeOpacity={0.8}
-                                            >
-                                              <MaterialIcons name="edit" size={12} color={colors.primary} />
-                                            </TouchableOpacity>
-                                            <TouchableOpacity
-                                              style={[styles.lessonActionButton, { backgroundColor: colors.error + '15', borderColor: colors.error }]}
-                                              onPress={() => handleDeleteLesson(lesson)}
-                                              disabled={deletingLesson}
-                                              activeOpacity={0.8}
-                                            >
-                                              <MaterialIcons name="delete" size={12} color={colors.error} />
-                                            </TouchableOpacity>
-                                          </View>
+                                                <TouchableOpacity
+                                                  style={styles.lessonInfo}
+                                                  onPress={() => router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })}
+                                                  activeOpacity={0.7}
+                                                >
+                                                  <Text style={[styles.lessonName, { color: colors.text }]} numberOfLines={1}>
+                                                    {lesson.name}
+                                                  </Text>
+                                                  {lesson.description && (
+                                                    <Text style={[styles.lessonDescription, { color: colors.secondary }]} numberOfLines={1}>
+                                                      {lesson.description}
+                                                    </Text>
+                                                  )}
+                                                </TouchableOpacity>
+                                                <View style={styles.lessonActionButtons}>
+                                                  <TouchableOpacity
+                                                    style={[styles.lessonActionButton, { backgroundColor: colors.primary + '15', borderColor: colors.primary }]}
+                                                    onPress={() => openEditLessonModal(lesson)}
+                                                    activeOpacity={0.8}
+                                                  >
+                                                    <MaterialIcons name="edit" size={12} color={colors.primary} />
+                                                  </TouchableOpacity>
+                                                  <TouchableOpacity
+                                                    style={[styles.lessonActionButton, { backgroundColor: colors.error + '15', borderColor: colors.error }]}
+                                                    onPress={() => handleDeleteLesson(lesson)}
+                                                    disabled={deletingLesson}
+                                                    activeOpacity={0.8}
+                                                  >
+                                                    <MaterialIcons name="delete" size={12} color={colors.error} />
+                                                  </TouchableOpacity>
+                                                </View>
                                               </View>
                                             ))}
                                           </View>
@@ -2330,7 +2330,7 @@ export default function QuestionBankDetailsScreen() {
                       <Text style={[styles.loadingSubtitle, { color: colors.secondary }]}>جاري تحميل المدرسين...</Text>
                     </View>
                   ) : (
-                    <ScrollView style={[styles.teachersList, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder }]}>
+                    <ScrollView style={[styles.teachersList, { backgroundColor: colors.inputBackground, borderColor: colors.inputBorder }]} nestedScrollEnabled={true}>
                       {teachers.length === 0 ? (
                         <View style={styles.emptyTeachersContainer}>
                           <MaterialIcons name="person-off" size={48} color={colors.secondary} />

@@ -27,7 +27,7 @@ const QuickLinksSection = () => {
   const blue500 = '#3B82F6';
 
   const quickLinks: QuickLink[] = [
-      {
+    {
       to: '/messages',
       icon: <Ionicons name="chatbubble-ellipses" size={22} color="#FFFFFF" />,
       label: 'الرسائل',
@@ -83,7 +83,7 @@ const QuickLinksSection = () => {
       gradientColors: [blue500, '#60A5FA'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
-  
+
     {
       to: '/leagues',
       icon: <MaterialCommunityIcons name="tournament" size={22} color="#FFFFFF" />,
@@ -91,14 +91,7 @@ const QuickLinksSection = () => {
       gradientColors: [blue500, '#60A5FA'],
       cardBackground: 'rgba(59, 130, 246, 0.08)',
     },
-    {
-      to: '/ai-learning',
-      icon: <MaterialCommunityIcons name="robot" size={22} color="#FFFFFF" />,
-      label: 'التعلم التفاعلي',
-      gradientColors: [blue500, '#93C5FD'],
-      cardBackground: 'rgba(59, 130, 246, 0.08)',
-    },
-  
+
   ];
 
   const handleLinkPress = (route: string) => {
@@ -186,7 +179,7 @@ const QuickLinksSection = () => {
                   <View style={[styles.iconGlow, {
                     backgroundColor: link.gradientColors[0] + '25',
                   }]} />
-                  
+
                   {/* Icon Container */}
                   <LinearGradient
                     colors={link.gradientColors as any}
@@ -195,7 +188,7 @@ const QuickLinksSection = () => {
                     style={styles.iconGradient}
                   >
                     {link.icon}
-                    
+
                     {/* Shine Overlay on Icon */}
                     <LinearGradient
                       colors={['rgba(255, 255, 255, 0.4)', 'transparent']}
@@ -205,16 +198,16 @@ const QuickLinksSection = () => {
                     />
                   </LinearGradient>
                 </View>
-                
+
                 {/* Label Section */}
                 <View style={styles.labelSection}>
                   <Text style={[styles.linkLabel, { color: colors.text }]} numberOfLines={2}>
                     {link.label}
                   </Text>
                 </View>
-                
+
                 {/* Bottom Action Button */}
-              
+
                 {/* Subtle Border Glow */}
                 <View style={[styles.borderGlow, {
                   borderColor: colorScheme === 'dark' ? colors.cardBorder : link.gradientColors[0] + '25',

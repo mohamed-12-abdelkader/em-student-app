@@ -1,11 +1,12 @@
 import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import storage from '@/utils/storage';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import {
   ActivityIndicator,
   Dimensions,
@@ -35,14 +36,14 @@ export function MyTeachersSection() {
   const [error, setError] = useState<string | null>(null);
   const [searchVisible, setSearchVisible] = useState(false);
   const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
-  
+
   useEffect(() => {
     const subscription = Dimensions.addEventListener('change', ({ window }) => {
       setScreenWidth(window.width);
     });
     return () => subscription?.remove();
   }, []);
-  
+
   const getCardWidth = () => {
     if (teachers.length === 1) {
       return screenWidth * 0.9;
@@ -123,24 +124,24 @@ export function MyTeachersSection() {
       {/* Header */}
       <View style={styles.headerContainer}>
         <View style={styles.header}>
-        <View style={styles.headerContent}>
-          <View style={styles.titleContainer}>
-            <MaterialIcons name="school" size={32} color={colors.primary} style={styles.titleIcon} />
-            <Text style={[styles.title, { color: colors.primary }]}>محاضريني</Text>
+          <View style={styles.headerContent}>
+            <View style={styles.titleContainer}>
+              <MaterialIcons name="school" size={32} color={colors.primary} style={styles.titleIcon} />
+              <Text style={[styles.title, { color: colors.primary }]}>محاضريني</Text>
+            </View>
+            <Text style={[styles.subtitle, { color: colors.secondary }]}>جميع المدرسين المشترك معهم</Text>
           </View>
-          <Text style={[styles.subtitle, { color: colors.secondary }]}>جميع المدرسين المشترك معهم</Text>
+          <TouchableOpacity
+            style={[styles.searchButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]}
+            activeOpacity={0.85}
+            onPress={() => setSearchVisible(true)}
+          >
+            <MaterialIcons name="search" size={20} color="#FFFFFF" />
+            <Text style={styles.searchButtonText}>
+              {teachers.length ? 'ابحث عن محاضر ' : 'ابحث عن محاضرك'}
+            </Text>
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={[styles.searchButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]}
-          activeOpacity={0.85}
-          onPress={() => setSearchVisible(true)}
-        >
-          <MaterialIcons name="search" size={20} color="#FFFFFF" />
-          <Text style={styles.searchButtonText}>
-            {teachers.length ? 'ابحث عن محاضر ' : 'ابحث عن محاضرك'}
-          </Text>
-        </TouchableOpacity>
-      </View>
       </View>
 
       {/* Teachers ScrollView */}
@@ -154,51 +155,81 @@ export function MyTeachersSection() {
           {teachers.map((teacher) => (
             <TouchableOpacity
               key={teacher.id}
-              style={[styles.teacherCard, { width: getCardWidth(), backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
-              activeOpacity={0.8}
+              style={[
+                styles.teacherCard,
+                {
+                  width: getCardWidth(),
+                  backgroundColor: colors.cardBackground,
+                  borderColor: colors.cardBorder,
+                }
+              ]}
+              activeOpacity={0.9}
               onPress={() => router.push(`/teacher/${teacher.id}` as never)}
             >
               {/* Image Section */}
               <View style={styles.imageContainer}>
                 <Image
                   source={{
-                    uri:
-                      teacher.avatar ||
-                      'https://via.placeholder.com/400x300/4fd1c5/ffffff?text=صورة+المدرس',
+                    uri: teacher.avatar || 'https://via.placeholder.com/400x300/4fd1c5/ffffff?text=صورة+المدرس',
                   }}
                   style={styles.teacherImage}
                   contentFit="cover"
+                  transition={500}
                 />
+
                 {/* Gradient Overlay */}
-                <View style={styles.gradientOverlay} />
+                <LinearGradient
+                  colors={['transparent', 'rgba(0,0,0,0.7)']}
+                  style={styles.gradientOverlay}
+                />
+
                 {/* Subject Badge */}
-                <View style={[styles.subjectBadge, { backgroundColor: colors.cardBackground, shadowColor: colors.shadow }]}>
-                  <Text style={[styles.subjectBadgeText, { color: colors.primary }]}>📚 {teacher.subject}</Text>
+                <View style={styles.badgeContainer}>
+                  <LinearGradient
+                    colors={[colors.primary, '#60A5FA']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.subjectBadge}
+                  >
+                    <Text style={styles.subjectBadgeText}>{teacher.subject}</Text>
+                  </LinearGradient>
                 </View>
-                {/* Online Status */}
-                <View style={styles.onlineStatus} />
               </View>
 
               {/* Content Section */}
               <View style={styles.cardContent}>
-                <Text style={[styles.teacherName, { color: colors.text }]} numberOfLines={1}>
-                  {teacher.name}
-                </Text>
+                <View style={styles.headerRow}>
+                  <Text style={[styles.teacherName, { color: colors.text }]} numberOfLines={1}>
+                    {teacher.name}
+                  </Text>
+                  {/* Online Status Dot */}
+                  <View style={[styles.statusDot, { backgroundColor: '#10B981', borderColor: colors.cardBackground }]} />
+                </View>
 
                 {teacher.description ? (
                   <Text style={[styles.teacherDescription, { color: colors.secondary }]} numberOfLines={2}>
                     {teacher.description}
                   </Text>
                 ) : (
-                  <Text style={[styles.teacherDescription, { color: colors.secondary }]}>
-                    محاضر متخصص في {teacher.subject}
+                  <Text style={[styles.teacherDescription, { color: colors.secondary }]} numberOfLines={2}>
+                    محاضر متخصص في {teacher.subject}، يقدم محتوى تعليمي متميز.
                   </Text>
                 )}
 
                 {/* Action Button */}
-                <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]} activeOpacity={0.8}>
-                  <MaterialIcons name="video-library" size={18} color="#FFFFFF" />
-                  <Text style={styles.actionButtonText}>عرض الكورسات</Text>
+                <TouchableOpacity
+                  onPress={() => router.push(`/teacher/${teacher.id}` as never)}
+                  activeOpacity={0.8}
+                >
+                  <LinearGradient
+                    colors={[colors.primary + '15', colors.primary + '05']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.actionButton}
+                  >
+                    <Text style={[styles.actionButtonText, { color: colors.primary }]}>عرض الكورسات</Text>
+                    <MaterialIcons name="arrow-back" size={16} color={colors.primary} style={{ transform: [{ rotate: '180deg' }] }} />
+                  </LinearGradient>
                 </TouchableOpacity>
               </View>
             </TouchableOpacity>
@@ -321,18 +352,23 @@ const styles = StyleSheet.create({
   teachersScrollContent: {
     paddingHorizontal: 20,
     gap: 16,
-    flexDirection: 'row-reverse',direction:'rtl'
+    flexDirection: 'row-reverse', direction: 'rtl'
   },
   teacherCard: {
-    borderRadius: 20,
-    borderWidth: 1,
+    borderRadius: 24,
+    borderWidth: 1.5,
     overflow: 'hidden',
-    marginRight: 0,
-    direction: 'ltr',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 6,
+    marginVertical: 4,
+    marginHorizontal: 4,
   },
   imageContainer: {
     width: '100%',
-    height: 250,
+    height: 180, // Slightly reduced height for better proportions
     position: 'relative',
   },
   teacherImage: {
@@ -340,77 +376,69 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   gradientOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    ...StyleSheet.absoluteFillObject,
   },
-  subjectBadge: {
+  badgeContainer: {
     position: 'absolute',
     top: 12,
     right: 12,
+  },
+  subjectBadge: {
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 12,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 3,
   },
   subjectBadgeText: {
-    fontSize: 11,
-    fontWeight: 'bold',
+    fontSize: 12,
+    fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
+    color: '#FFFFFF',
   },
-  onlineStatus: {
-    position: 'absolute',
-    bottom: 12,
-    right: 12,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#4CAF50',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
+  statusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1.5,
   },
   cardContent: {
     padding: 16,
   },
+  headerRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
   teacherName: {
     fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 8,
-    textAlign: 'right',
+    fontWeight: '700',
     fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'right',
+    flex: 1,
+    marginLeft: 8,
   },
   teacherDescription: {
     fontSize: 13,
     textAlign: 'right',
-    lineHeight: 18,
+    lineHeight: 20,
     marginBottom: 16,
     fontFamily: Fonts?.arabic || undefined,
+    opacity: 0.8,
   },
   actionButton: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 12,
     gap: 8,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
   },
   actionButtonText: {
-    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '600',
     fontFamily: Fonts?.arabicSemiBold || undefined,

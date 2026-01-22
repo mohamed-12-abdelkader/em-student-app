@@ -8,10 +8,10 @@ import 'react-native-reanimated';
 
 import { BottomNavbar } from '@/components/bottom-navbar';
 import { Navbar } from '@/components/navbar';
+import { ThemeProvider } from '@/contexts/ThemeContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { syncPushTokenWithServer } from '@/services/push-notifications';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { ThemeProvider } from '@/contexts/ThemeContext';
 
 // Enable RTL (Right-to-Left) for Arabic
 if (!I18nManager.isRTL) {
@@ -65,45 +65,45 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
           <NavigationThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <View style={{ flex: 1 }}>
-            <Navbar />
             <View style={{ flex: 1 }}>
-              <Stack>
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="course/[id]" options={{ headerShown: false }} />
+              <Navbar />
+              <View style={{ flex: 1 }}>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                  <Stack.Screen name="course/[id]" options={{ headerShown: false }} />
                   <Stack.Screen name="stream/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="video/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="discussion/[lectureId]" options={{ headerShown: false }} />
-              <Stack.Screen name="teacher/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="exam/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="assignment/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="grades" options={{ headerShown: false }} />
-                <Stack.Screen name="courses" options={{ headerShown: false }} />
-              <Stack.Screen name="general-courses" options={{ headerShown: false }} />
-              <Stack.Screen name="general-course/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="packages" options={{ headerShown: false }} />
-              <Stack.Screen name="package/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="package/subject/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="package/assignment/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="lectures_taple" options={{ headerShown: false }} />
-              <Stack.Screen name="social" options={{ headerShown: false }} />
-              <Stack.Screen name="messages" options={{ headerShown: false }} />
-              <Stack.Screen name="support" options={{ headerShown: false }} />
-              <Stack.Screen name="competitions" options={{ headerShown: false }} />
-              <Stack.Screen name="competition/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="leagues" options={{ headerShown: false }} />
-              <Stack.Screen name="league/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="profile" options={{ headerShown: false }} />
-              <Stack.Screen name="league/[id]/leaderboard" options={{ headerShown: false }} />
-              <Stack.Screen name="match/[id]" options={{ headerShown: false }} />
-              <Stack.Screen name="ai-learning" options={{ headerShown: false }} />
-                <Stack.Screen name="login" options={{ headerShown: false }} />
-                <Stack.Screen name="signup" options={{ headerShown: false }} />
-                <Stack.Screen name="welcome" options={{ headerShown: false }} />
-                <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-              </Stack>
-            </View>
-            <BottomNavbar />
+                  <Stack.Screen name="video/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="discussion/[lectureId]" options={{ headerShown: false }} />
+                  <Stack.Screen name="teacher/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="exam/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="assignment/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="grades" options={{ headerShown: false }} />
+                  <Stack.Screen name="courses" options={{ headerShown: false }} />
+                  <Stack.Screen name="general-courses" options={{ headerShown: false }} />
+                  <Stack.Screen name="general-course/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="packages" options={{ headerShown: false }} />
+                  <Stack.Screen name="package/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="package/subject/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="package/assignment/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="lectures_taple" options={{ headerShown: false }} />
+                  <Stack.Screen name="social" options={{ headerShown: false }} />
+                  <Stack.Screen name="messages" options={{ headerShown: false }} />
+                  <Stack.Screen name="support" options={{ headerShown: false }} />
+                  <Stack.Screen name="competitions" options={{ headerShown: false }} />
+                  <Stack.Screen name="competition/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="leagues" options={{ headerShown: false }} />
+                  <Stack.Screen name="league/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="profile" options={{ headerShown: false }} />
+                  <Stack.Screen name="league/[id]/leaderboard" options={{ headerShown: false }} />
+                  <Stack.Screen name="match/[id]" options={{ headerShown: false }} />
+                  <Stack.Screen name="ai-learning" options={{ headerShown: false }} />
+                  <Stack.Screen name="login" options={{ headerShown: false }} />
+                  <Stack.Screen name="signup" options={{ headerShown: false }} />
+                  <Stack.Screen name="welcome" options={{ headerShown: false }} />
+                  <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+                </Stack>
+              </View>
+              <BottomNavbar />
             </View>
             <StatusBar style="auto" />
           </NavigationThemeProvider>

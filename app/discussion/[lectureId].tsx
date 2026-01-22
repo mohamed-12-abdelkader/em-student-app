@@ -65,7 +65,7 @@ const getInitials = (value?: string) => {
 const Avatar = ({ name, uri, size = 40, colors }: { name?: string; uri?: string; size?: number; colors?: any }) => {
   const avatarBg = colors?.surfaceVariant || '#E0E7FF';
   const avatarIcon = colors?.primary || '#1E40AF';
-  
+
   return uri ? (
     <Image
       source={{ uri }}
@@ -127,7 +127,7 @@ export default function LectureDiscussionScreen() {
   const { width: screenWidth } = Dimensions.get('window');
   const isSmallScreen = screenWidth < 375;
   const isMediumScreen = screenWidth >= 375 && screenWidth < 768;
-  
+
   const lectureKey = useMemo(() => {
     if (!lectureId) return null;
     return Array.isArray(lectureId) ? lectureId[0] : lectureId;
@@ -206,7 +206,7 @@ export default function LectureDiscussionScreen() {
     const commentText = newComment.trim();
     setSubmitting(true);
     setNewComment(''); // Clear input immediately for better UX
-    
+
     // Add optimistic update
     const tempId = Date.now();
     const optimisticComment: LectureComment = {
@@ -220,7 +220,7 @@ export default function LectureDiscussionScreen() {
       replies: [],
     };
     addCommentLocally(optimisticComment);
-    
+
     // Scroll to top to show new message
     setTimeout(() => {
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
@@ -231,7 +231,7 @@ export default function LectureDiscussionScreen() {
         content: commentText,
       });
       const created = response.data?.comment || response.data;
-      
+
       // Replace optimistic comment with real one
       setComments((prev) => {
         const filtered = prev.filter((c) => c.id !== tempId);
@@ -242,7 +242,7 @@ export default function LectureDiscussionScreen() {
         });
         return [normalized, ...filtered];
       });
-      
+
       // Refresh to get latest data
       loadComments(true);
     } catch (err: any) {
@@ -262,7 +262,7 @@ export default function LectureDiscussionScreen() {
     const content = replyText.trim();
     setSubmittingReply(true);
     setReplyText('');
-    
+
     try {
       const body = {
         content,
@@ -309,8 +309,8 @@ export default function LectureDiscussionScreen() {
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
@@ -387,7 +387,7 @@ export default function LectureDiscussionScreen() {
             />
             <TouchableOpacity
               style={[
-                styles.sendButton, 
+                styles.sendButton,
                 { backgroundColor: colors.primary },
                 ((replyingTo ? !replyText.trim() : !newComment.trim()) || (replyingTo ? submittingReply : submitting)) && { backgroundColor: colors.surfaceVariant }
               ]}
@@ -421,10 +421,11 @@ type CommentItemProps = {
   isSmallScreen: boolean;
 };
 
-const CommentItem = ({ 
-  comment, 
-  isMine, 
-  replyingTo, 
+const CommentItem = ({
+  comment,
+  isMine,
+  currentUserId,
+  replyingTo,
   onReplyPress,
   replyText,
   onReplyTextChange,
@@ -434,104 +435,124 @@ const CommentItem = ({
   isSmallScreen
 }: CommentItemProps) => {
   const hasReplies = comment.replies && comment.replies.length > 0;
-  
+  const colorScheme = useColorScheme() ?? 'light';
+  const isDark = colorScheme === 'dark';
+
+  // Role Badge Colors
+  const teacherBg = isDark ? '#451a03' : '#FEF3C7';
+  const teacherBorder = isDark ? '#78350f' : '#FCD34D';
+  const teacherText = isDark ? '#fbbf24' : '#B45309';
+
+  const adminBg = isDark ? '#450a0a' : '#FEE2E2';
+  const adminBorder = isDark ? '#7f1d1d' : '#FECACA';
+  const adminText = isDark ? '#fca5a5' : '#B91C1C';
+
+  // Bubble Colors
+  const myBubbleBg = isDark ? '#0c4a6e' : '#E0F2FE';
+  const myReplyBg = isDark ? '#082f49' : '#F0F9FF';
+
   return (
-    <View style={[styles.commentCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-      <View style={styles.commentHeader}>
-        <Avatar name={comment.user_name} uri={comment.user_avatar} size={isSmallScreen ? 36 : 40} colors={colors} />
-        <View style={styles.commentHeaderInfo}>
-          <View style={styles.commentHeaderRow}>
-            <Text style={[styles.commentAuthor, { color: colors.text, fontSize: isSmallScreen ? 14 : 15 }]}>{comment.user_name || 'مستخدم'}</Text>
-            {comment.user_role && (
-              <View style={[styles.roleBadge, { backgroundColor: colors.surfaceVariant }]}>
-                <Text style={[styles.roleBadgeText, { color: colors.primary }]}>{comment.user_role === 'teacher' ? 'مدرس' : comment.user_role === 'admin' ? 'أدمن' : 'طالب'}</Text>
+    <View style={styles.commentContainer}>
+      {/* Main Comment */}
+      <View style={{ flexDirection: 'row-reverse', gap: 12 }}>
+        <Avatar name={comment.user_name} uri={comment.user_avatar} size={isSmallScreen ? 36 : 42} colors={colors} />
+
+        <View style={{ flex: 1 }}>
+          <View style={[styles.commentBubble, { backgroundColor: isMine ? myBubbleBg : colors.surfaceVariant }]}>
+            <View style={styles.commentHeader}>
+              <View style={styles.commentAuthorRow}>
+                <Text style={[styles.commentAuthor, { color: colors.text }]}>{comment.user_name || 'مستخدم'}</Text>
+                {comment.user_role && comment.user_role !== 'student' && (
+                  <View style={[styles.roleBadge, {
+                    backgroundColor: comment.user_role === 'teacher' ? teacherBg : adminBg,
+                    borderColor: comment.user_role === 'teacher' ? teacherBorder : adminBorder,
+                    borderWidth: 1
+                  }]}>
+                    <Text style={[styles.roleBadgeText, { color: comment.user_role === 'teacher' ? teacherText : adminText }]}>
+                      {comment.user_role === 'teacher' ? 'مدرس' : 'أدمن'}
+                    </Text>
+                  </View>
+                )}
               </View>
-            )}
+              <Text style={[styles.commentTime, { color: colors.secondary }]}>{formatDate(comment.created_at)}</Text>
+            </View>
+
+            <Text style={[styles.commentText, { color: colors.text }]}>{comment.content}</Text>
           </View>
-          <Text style={[styles.commentTime, { color: colors.secondary }]}>{formatDate(comment.created_at)}</Text>
+
+          <View style={styles.commentActions}>
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => onReplyPress(comment.id)}
+            >
+              <Text style={[styles.actionButtonText, { color: replyingTo === comment.id ? colors.primary : colors.secondary }]}>رد</Text>
+              {replyingTo === comment.id && <View style={[styles.activeIndicator, { backgroundColor: colors.primary }]} />}
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
-      
-      <Text style={[styles.commentContent, { color: colors.text, fontSize: isSmallScreen ? 14 : 15 }]}>{comment.content}</Text>
-      
-      <View style={[styles.commentActions, { borderTopColor: colors.cardBorder }]}>
-        <TouchableOpacity 
-          style={styles.replyButton}
-          onPress={() => onReplyPress(comment.id)}
-        >
-          <MaterialIcons 
-            name="reply" 
-            size={isSmallScreen ? 16 : 18} 
-            color={replyingTo === comment.id ? colors.primary : colors.secondary} 
-          />
-          <Text style={[styles.replyButtonText, { color: replyingTo === comment.id ? colors.primary : colors.secondary }, replyingTo === comment.id && { fontWeight: '600' }]}>
-            رد
-          </Text>
-        </TouchableOpacity>
       </View>
 
       {/* Replies */}
       {hasReplies && (
-        <View style={[styles.repliesContainer, { borderTopColor: colors.cardBorder }]}>
-          {comment.replies!.map((reply) => (
-            <View key={reply.id} style={styles.replyItem}>
-              <Avatar name={reply.user_name} uri={reply.user_avatar} size={isSmallScreen ? 28 : 32} colors={colors} />
-              <View style={[styles.replyContent, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                <View style={styles.replyHeader}>
-                  <Text style={[styles.replyAuthor, { color: colors.text, fontSize: isSmallScreen ? 13 : 14 }]}>{reply.user_name || 'مستخدم'}</Text>
-                  <Text style={[styles.replyTime, { color: colors.secondary }]}>{formatDate(reply.created_at)}</Text>
+        <View style={styles.repliesContainer}>
+          {/* Vertical Connection Line */}
+          <View style={[styles.threadLine, { backgroundColor: colors.cardBorder }]} />
+
+          <View style={{ flex: 1, gap: 16 }}>
+            {comment.replies!.map((reply) => (
+              <View key={reply.id} style={{ flexDirection: 'row-reverse', gap: 10 }}>
+                <Avatar name={reply.user_name} uri={reply.user_avatar} size={28} colors={colors} />
+                <View style={[styles.replyBubble, { backgroundColor: reply.user_id === currentUserId ? myReplyBg : colors.surface }]}>
+                  <View style={styles.commentHeader}>
+                    <Text style={[styles.replyAuthor, { color: colors.text }]}>{reply.user_name || 'مستخدم'}</Text>
+                    <Text style={[styles.replyTime, { color: colors.secondary }]}>{formatDate(reply.created_at)}</Text>
+                  </View>
+                  <Text style={[styles.replyText, { color: colors.text }]}>{reply.content}</Text>
                 </View>
-                <Text style={[styles.replyText, { color: colors.text, fontSize: isSmallScreen ? 13 : 14 }]}>{reply.content}</Text>
               </View>
-            </View>
-          ))}
+            ))}
+          </View>
         </View>
       )}
     </View>
   );
 };
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const isSmallScreen = SCREEN_WIDTH < 375;
-
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
   header: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse', // RTL
     alignItems: 'center',
-    paddingHorizontal: isSmallScreen ? 12 : 16,
-    paddingVertical: isSmallScreen ? 10 : 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderBottomWidth: 1,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
+    gap: 12,
   },
   headerBackButton: {
-    marginRight: 16,
     padding: 4,
+    borderRadius: 8,
   },
   headerInfo: {
     flex: 1,
+    alignItems: 'flex-end',
   },
   headerTitle: {
-    fontSize: isSmallScreen ? 16 : 18,
-    fontWeight: '700',
-    fontFamily: Fonts?.arabicBold || undefined,
+    fontSize: 18,
+    fontFamily: Fonts?.arabicBold,
   },
   headerSubtitle: {
-    fontSize: isSmallScreen ? 12 : 13,
+    fontSize: 12,
     marginTop: 2,
-    fontFamily: Fonts?.arabic || undefined,
+    fontFamily: Fonts?.arabic,
   },
   commentsContainer: {
     flex: 1,
   },
   commentsContent: {
-    paddingBottom: 8,
+    paddingBottom: 32,
+    paddingTop: 20,
   },
   loadingContainer: {
     flex: 1,
@@ -540,193 +561,190 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    fontSize: isSmallScreen ? 13 : 14,
-    fontFamily: Fonts?.arabic || undefined,
+    fontSize: 14,
+    fontFamily: Fonts?.arabic,
   },
   errorText: {
     marginTop: 12,
-    fontSize: isSmallScreen ? 13 : 14,
+    fontSize: 14,
     textAlign: 'center',
-    fontFamily: Fonts?.arabic || undefined,
+    fontFamily: Fonts?.arabic,
     paddingHorizontal: 20,
   },
   retryButton: {
     marginTop: 16,
-    paddingHorizontal: isSmallScreen ? 20 : 24,
-    paddingVertical: isSmallScreen ? 10 : 12,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     borderRadius: 8,
   },
   retryButtonText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
+    fontFamily: Fonts?.arabicSemiBold,
   },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 60,
+    paddingVertical: 80,
   },
   emptyText: {
     marginTop: 16,
     fontSize: 16,
-    color: '#374151',
-    fontFamily: Fonts?.arabicBold || undefined,
+    fontFamily: Fonts?.arabicBold,
   },
   emptySubtext: {
     marginTop: 8,
     fontSize: 14,
-    color: '#9CA3AF',
-    fontFamily: Fonts?.arabic || undefined,
+    fontFamily: Fonts?.arabic,
   },
-  commentCard: {
-    borderRadius: isSmallScreen ? 10 : 12,
-    padding: isSmallScreen ? 12 : 16,
-    marginBottom: isSmallScreen ? 10 : 12,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
+
+  // New Comment Styles
+  commentContainer: {
+    marginBottom: 20,
+    paddingHorizontal: 16,
+  },
+  commentBubble: {
+    borderRadius: 16,
+    borderTopRightRadius: 2, // Bubble effect for RTL
+    padding: 12,
   },
   commentHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: isSmallScreen ? 10 : 12,
-  },
-  commentHeaderInfo: {
-    flex: 1,
-    marginLeft: isSmallScreen ? 10 : 12,
-  },
-  commentHeaderRow: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
-    gap: isSmallScreen ? 6 : 8,
+    justifyContent: 'space-between',
+    marginBottom: 6,
     flexWrap: 'wrap',
+    gap: 8,
+  },
+  commentAuthorRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
   },
   commentAuthor: {
-    fontWeight: '700',
-    fontFamily: Fonts?.arabicBold || undefined,
+    fontSize: 14,
+    fontFamily: Fonts?.arabicBold,
   },
   roleBadge: {
-    paddingHorizontal: isSmallScreen ? 6 : 8,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 12,
   },
   roleBadgeText: {
-    fontSize: isSmallScreen ? 10 : 11,
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
+    fontSize: 10,
+    fontFamily: Fonts?.arabicBold,
   },
   commentTime: {
-    fontSize: isSmallScreen ? 11 : 12,
-    marginTop: 4,
-    fontFamily: Fonts?.arabic || undefined,
+    fontSize: 11,
+    fontFamily: Fonts?.arabic,
   },
-  commentContent: {
-    lineHeight: isSmallScreen ? 20 : 22,
-    marginBottom: isSmallScreen ? 10 : 12,
-    fontFamily: Fonts?.arabic || undefined,
+  commentText: {
+    fontSize: 14,
+    fontFamily: Fonts?.arabic,
+    lineHeight: 22,
+    textAlign: 'right',
   },
   commentActions: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
+    marginTop: 6,
+    paddingRight: 4,
+  },
+  actionButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    flexDirection: 'column',
     alignItems: 'center',
-    paddingTop: 8,
-    borderTopWidth: 1,
   },
-  replyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: isSmallScreen ? 4 : 6,
-    paddingVertical: 6,
-    paddingHorizontal: isSmallScreen ? 6 : 8,
+  actionButtonText: {
+    fontSize: 13,
+    fontFamily: Fonts?.arabicSemiBold,
   },
-  replyButtonText: {
-    fontSize: isSmallScreen ? 13 : 14,
-    fontFamily: Fonts?.arabic || undefined,
+  activeIndicator: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 2,
   },
+
+  // Replies
   repliesContainer: {
-    marginTop: isSmallScreen ? 12 : 16,
-    paddingTop: isSmallScreen ? 12 : 16,
-    borderTopWidth: 1,
-    paddingRight: isSmallScreen ? 8 : 12,
+    flexDirection: 'row-reverse',
+    marginTop: 12,
+    paddingRight: 22, // Align with avatar center
   },
-  replyItem: {
-    flexDirection: 'row',
-    marginBottom: isSmallScreen ? 10 : 12,
-    alignItems: 'flex-start',
+  threadLine: {
+    width: 2,
+    borderRadius: 1,
+    marginLeft: 16, // Space from comments
+    opacity: 0.5,
   },
-  replyContent: {
+  replyBubble: {
     flex: 1,
-    marginLeft: isSmallScreen ? 10 : 12,
-    padding: isSmallScreen ? 10 : 12,
-    borderRadius: isSmallScreen ? 6 : 8,
-    borderWidth: 1,
-  },
-  replyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: isSmallScreen ? 4 : 6,
-    flexWrap: 'wrap',
+    borderRadius: 12,
+    borderTopRightRadius: 2,
+    padding: 10,
   },
   replyAuthor: {
-    fontWeight: '600',
-    fontFamily: Fonts?.arabicSemiBold || undefined,
+    fontSize: 13,
+    fontFamily: Fonts?.arabicSemiBold,
   },
   replyTime: {
-    fontSize: isSmallScreen ? 10 : 11,
-    fontFamily: Fonts?.arabic || undefined,
+    fontSize: 10,
+    fontFamily: Fonts?.arabic,
   },
   replyText: {
-    lineHeight: isSmallScreen ? 18 : 20,
-    fontFamily: Fonts?.arabic || undefined,
+    fontSize: 13,
+    fontFamily: Fonts?.arabic,
+    lineHeight: 20,
+    textAlign: 'right',
   },
+
+  // Input Area
   inputContainer: {
-    paddingHorizontal: isSmallScreen ? 10 : 12,
-    paddingTop: 8,
-    paddingBottom: 4,
+    padding: 12,
     borderTopWidth: 1,
+    paddingBottom: Platform.OS === 'ios' ? 0 : 12, // Handle safe area manually if needed
   },
   replyBar: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: isSmallScreen ? 10 : 12,
-    paddingVertical: isSmallScreen ? 6 : 8,
-    borderRadius: isSmallScreen ? 6 : 8,
-    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    marginBottom: 10,
   },
   replyBarText: {
     flex: 1,
-    fontSize: isSmallScreen ? 12 : 13,
-    fontFamily: Fonts?.arabic || undefined,
+    fontSize: 13,
+    fontFamily: Fonts?.arabic,
+    textAlign: 'right',
   },
   inputWrapper: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'flex-end',
-    borderRadius: isSmallScreen ? 20 : 24,
-    paddingHorizontal: isSmallScreen ? 10 : 12,
-    paddingVertical: isSmallScreen ? 6 : 8,
+    borderRadius: 24,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     borderWidth: 1,
-    maxHeight: 100,
+    gap: 8,
   },
   commentInput: {
     flex: 1,
-    maxHeight: 90,
-    paddingVertical: isSmallScreen ? 6 : 8,
-    paddingHorizontal: isSmallScreen ? 6 : 8,
-    fontFamily: Fonts?.arabic || undefined,
+    fontFamily: Fonts?.arabic,
+    maxHeight: 120,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    textAlign: 'right',
+    fontSize: 15,
   },
   sendButton: {
-    width: isSmallScreen ? 32 : 36,
-    height: isSmallScreen ? 32 : 36,
-    borderRadius: isSmallScreen ? 16 : 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
-    marginLeft: isSmallScreen ? 6 : 8,
   },
 });
 

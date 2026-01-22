@@ -717,10 +717,7 @@ const CourseDetailsScreen = () => {
       Alert.alert('خطأ', 'من فضلك اكتب عدد أكواد صحيح.');
       return;
     }
-    if (!codesExpiresAt.trim()) {
-      Alert.alert('خطأ', 'من فضلك اكتب تاريخ الانتهاء (ISO) أو اتركه فارغًا إذا غير مطلوب.');
-      return;
-    }
+
     try {
       setCodesCreating(true);
       const token = await storage.getItem('token');
@@ -729,7 +726,6 @@ const CourseDetailsScreen = () => {
         {
           course_id: Number(courseId),
           count,
-          expires_at: new Date(codesExpiresAt).toISOString(),
         },
         { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
       );
@@ -1962,22 +1958,26 @@ const CourseDetailsScreen = () => {
     };
 
     const renderDiscussionTab = () => (
-      <View style={[styles.discussionCard, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FFF3E0', borderColor: colors.cardBorder }]}>
-        <View style={styles.discussionHeader}>
-          <MaterialIcons name="forum" size={22} color="#FF9800" />
-          <Text style={[styles.discussionTitle, { color: colors.text }]}>مناقشة المحاضرة</Text>
+      <View style={[styles.discussionContainer, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#FFF7ED', borderColor: colors.cardBorder }]}>
+        <View style={styles.discussionIconArea}>
+          <View style={[styles.discussionIconCircle, { backgroundColor: '#FFEDD5' }]}>
+            <MaterialIcons name="forum" size={24} color="#F97316" />
+          </View>
         </View>
-        <Text style={[styles.discussionText, { color: colors.secondary }]}>
-          شارك أفكارك أو استفساراتك حول هذه المحاضرة مع زملائك. ستجد في صفحة المناقشة
-          تعليقات الطلاب وردود المحاضر في تجربة محادثة مرتبة.
-        </Text>
-        <TouchableOpacity
-          style={[styles.discussionButton, { borderColor: colors.primary, backgroundColor: colors.cardBackground }]}
-          onPress={() => lecture.id && router.push(`/discussion/${lecture.id}` as never)}
-        >
-          <MaterialIcons name="chat-bubble-outline" size={18} color={colors.primary} />
-          <Text style={[styles.discussionButtonText, { color: colors.primary }]}>ابدأ المناقشة</Text>
-        </TouchableOpacity>
+        <View style={styles.discussionContent}>
+          <Text style={[styles.discussionTitleNew, { color: colors.text }]}>ساحة النقاش</Text>
+          <Text style={[styles.discussionDesc, { color: colors.secondary }]}>
+            هل لديك استفسار؟ شارك أفكارك وأسئلتك مع زملائك والمحاضر هنا.
+          </Text>
+          <TouchableOpacity
+            style={[styles.discussionActionBtn, { backgroundColor: '#F97316' }]}
+            onPress={() => lecture.id && router.push(`/discussion/${lecture.id}` as never)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.discussionActionBtnText}>الانضمام للمناقشة</Text>
+            <MaterialIcons name="arrow-back" size={16} color="#FFFFFF" style={{ transform: [{ rotate: '180deg' }] }} />
+          </TouchableOpacity>
+        </View>
       </View>
     );
 
@@ -2007,7 +2007,8 @@ const CourseDetailsScreen = () => {
             backgroundColor: colors.cardBackground,
             borderColor: isExpanded ? colors.primary : 'transparent',
             elevation: isExpanded ? 4 : 2,
-            shadowColor: isExpanded ? colors.primary : '#000',
+            shadowColor: colorScheme === 'dark' ? '#FFFFFF' : (isExpanded ? colors.primary : '#000'),
+            shadowOpacity: colorScheme === 'dark' ? 0.15 : 0.08,
           },
         ]}
       >
@@ -2555,7 +2556,11 @@ const CourseDetailsScreen = () => {
       Alert.alert('خطأ', 'معرف الامتحان غير صحيح');
       return;
     }
-    router.push(`/exam/${examId}` as never);
+    if (isTeacher) {
+      router.push(`/teacher/exam/${examId}/dashboard` as never);
+    } else {
+      router.push(`/exam/${examId}?isComprehensive=true` as never);
+    }
   };
 
   const refreshExams = async () => {
@@ -3948,19 +3953,6 @@ const CourseDetailsScreen = () => {
                   textAlign="right"
                   writingDirection="rtl"
                 />
-              </View>
-              <View style={styles.formGroup}>
-                <Text style={[styles.formLabel, { color: colors.text }]}>تاريخ الانتهاء (مثال: 2026-02-01)</Text>
-                <TextInput
-                  style={[styles.formInput, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder, color: colors.text }]}
-                  value={codesExpiresAt}
-                  onChangeText={setCodesExpiresAt}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={colors.secondary}
-                  textAlign="right"
-                  writingDirection="rtl"
-                />
-                <Text style={[styles.formHint, { color: colors.secondary }]}>سيتم تحويله تلقائياً إلى ISO عند الإرسال.</Text>
               </View>
             </View>
           </ScrollView>
@@ -6348,7 +6340,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
     justifyContent: 'space-between',
     borderBottomWidth: 1,
   },
@@ -6363,7 +6355,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    width: '48%', // Ensure 2 items per row
+    width: '47%', // Ensure 2 items per row
   },
   gridTabLabel: {
     fontSize: 13,
@@ -6395,6 +6387,57 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: Fonts?.arabicSemiBold,
     color: '#DC2626',
+  },
+  // Discussion New Styles
+  discussionContainer: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 16,
+  },
+  discussionIconArea: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  discussionIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discussionContent: {
+    flex: 1,
+    gap: 6,
+  },
+  discussionTitleNew: {
+    fontSize: 16,
+    fontFamily: Fonts?.arabicBold,
+    textAlign: 'right',
+  },
+  discussionDesc: {
+    fontSize: 12.5,
+    fontFamily: Fonts?.arabic,
+    textAlign: 'right',
+    lineHeight: 18,
+  },
+  discussionActionBtn: {
+    flexDirection: 'row-reverse', // Icon on left (RTL reversed)
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignSelf: 'flex-start', // Align right in RTL
+    marginTop: 8,
+    gap: 8,
+  },
+  discussionActionBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontFamily: Fonts?.arabicSemiBold,
   },
 });
 

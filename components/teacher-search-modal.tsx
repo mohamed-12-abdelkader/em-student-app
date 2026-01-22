@@ -15,7 +15,8 @@ import {
   View,
 } from 'react-native';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useTheme } from '@/contexts/ThemeContext';
 import baseUrl from '@/services/api';
 
 interface AvailableTeacher {
@@ -80,6 +81,9 @@ const fuzzyScore = (query: string, target: string) => {
 
 export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps) {
   const router = useRouter();
+  const { theme } = useTheme();
+  const currentColors = Colors[theme];
+
   const [searchQuery, setSearchQuery] = useState('');
   const [allTeachers, setAllTeachers] = useState<AvailableTeacher[]>([]);
   const [filteredTeachers, setFilteredTeachers] = useState<AvailableTeacher[]>([]);
@@ -104,7 +108,7 @@ export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps
   };
 
   const columnsCount = getColumnsCount();
-  const cardWidth: number = columnsCount > 1 
+  const cardWidth: number = columnsCount > 1
     ? (screenWidth - 40 - 16) / 2 // Subtract padding (20*2) and gap (16)
     : screenWidth - 40; // Full width minus padding
 
@@ -183,32 +187,42 @@ export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
+      <View style={[styles.overlay, { backgroundColor: theme === 'dark' ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.35)' }]}>
+        <View style={[styles.sheet, { backgroundColor: currentColors.cardBackground }]}>
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>ابحث عن محاضرك</Text>
+            <Text style={[styles.sheetTitle, { color: currentColors.text }]}>ابحث عن محاضرك</Text>
             <TouchableOpacity onPress={onClose}>
-              <MaterialIcons name="close" size={24} color="#455A64" />
+              <MaterialIcons name="close" size={24} color={currentColors.icon} />
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.helperText}>
-            ابحث باسم المحاضر فقط. مثال: <Text style={{ fontWeight: 'bold' }}>أحمد محمد</Text>
+          <Text style={[styles.helperText, { color: currentColors.secondary }]}>
+            ابحث باسم المحاضر فقط. مثال: <Text style={{ fontWeight: 'bold', color: currentColors.text }}>أحمد محمد</Text>
           </Text>
 
           <View style={styles.searchRow}>
-            <View style={styles.searchInputWrapper}>
-              <MaterialIcons name="search" size={20} color="#90A4AE" />
+            <View style={[
+              styles.searchInputWrapper,
+              {
+                backgroundColor: currentColors.inputBackground,
+                borderColor: currentColors.inputBorder
+              }
+            ]}>
+              <MaterialIcons name="search" size={20} color={currentColors.icon} />
               <TextInput
                 placeholder="اكتب اسم المحاضر..."
-                placeholderTextColor="#B0BEC5"
-                style={styles.searchInput}
+                placeholderTextColor={currentColors.secondary}
+                style={[styles.searchInput, { color: currentColors.text }]}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
             </View>
             <TouchableOpacity
-              style={[styles.searchButton, !searchQuery.trim() && { opacity: 0.5 }]}
+              style={[
+                styles.searchButton,
+                { backgroundColor: currentColors.primary },
+                !searchQuery.trim() && { opacity: 0.5 }
+              ]}
               disabled={!searchQuery.trim() || searching || initialLoading || !!fetchError}
               onPress={handleSearchPress}
             >
@@ -221,22 +235,22 @@ export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps
           </View>
 
           {fetchError ? (
-            <Text style={styles.errorLabel}>{fetchError}</Text>
+            <Text style={[styles.errorLabel, { color: currentColors.error }]}>{fetchError}</Text>
           ) : searchError ? (
-            <Text style={styles.errorLabel}>{searchError}</Text>
+            <Text style={[styles.errorLabel, { color: currentColors.error }]}>{searchError}</Text>
           ) : initialLoading ? (
             <View style={styles.emptyState}>
-              <ActivityIndicator size="large" color="#1E88E5" />
-              <Text style={styles.emptySubtitle}>جاري تحميل قائمة المحاضرين...</Text>
+              <ActivityIndicator size="large" color={currentColors.primary} />
+              <Text style={[styles.emptySubtitle, { color: currentColors.secondary }]}>جاري تحميل قائمة المحاضرين...</Text>
             </View>
           ) : searched && filteredTeachers.length === 0 ? (
             <View style={styles.emptyState}>
-              <MaterialIcons name="person-search" size={64} color="#B0BEC5" />
-              <Text style={styles.emptyTitle}>لا يوجد محاضر بهذا الاسم</Text>
-              <Text style={styles.emptySubtitle}>تأكد من كتابة الاسم بشكل صحيح</Text>
+              <MaterialIcons name="person-search" size={64} color={currentColors.icon} />
+              <Text style={[styles.emptyTitle, { color: currentColors.text }]}>لا يوجد محاضر بهذا الاسم</Text>
+              <Text style={[styles.emptySubtitle, { color: currentColors.secondary }]}>تأكد من كتابة الاسم بشكل صحيح</Text>
             </View>
           ) : (
-            <ScrollView 
+            <ScrollView
               contentContainerStyle={[
                 styles.resultsList,
                 columnsCount > 1 && {
@@ -249,7 +263,14 @@ export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps
               {filteredTeachers.map((teacher) => (
                 <TouchableOpacity
                   key={teacher.id}
-                  style={[styles.teacherCard, { width: cardWidth }]}
+                  style={[
+                    styles.teacherCard,
+                    {
+                      width: cardWidth,
+                      backgroundColor: currentColors.cardBackground,
+                      borderColor: currentColors.cardBorder
+                    }
+                  ]}
                   activeOpacity={0.85}
                   onPress={() => {
                     onClose();
@@ -271,16 +292,16 @@ export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps
                     </View>
                   </View>
                   <View style={styles.teacherBody}>
-                    <Text style={styles.teacherName}>{teacher.name}</Text>
-                    <Text style={styles.teacherSubject}>{teacher.subject}</Text>
+                    <Text style={[styles.teacherName, { color: currentColors.text }]}>{teacher.name}</Text>
+                    <Text style={[styles.teacherSubject, { color: currentColors.primary }]}>{teacher.subject}</Text>
                     {teacher.description ? (
-                      <Text style={styles.teacherDescription} numberOfLines={2}>
+                      <Text style={[styles.teacherDescription, { color: currentColors.secondary }]} numberOfLines={2}>
                         {teacher.description}
                       </Text>
                     ) : (
-                      <Text style={styles.teacherDescription}>محاضر متخصص في المادة</Text>
+                      <Text style={[styles.teacherDescription, { color: currentColors.secondary }]}>محاضر متخصص في المادة</Text>
                     )}
-                    <TouchableOpacity style={styles.teacherPrimaryButton}>
+                    <TouchableOpacity style={[styles.teacherPrimaryButton, { backgroundColor: currentColors.primary }]}>
                       <Text style={styles.teacherPrimaryText}>عرض التفاصيل</Text>
                     </TouchableOpacity>
                   </View>
@@ -297,11 +318,9 @@ export function TeacherSearchModal({ visible, onClose }: TeacherSearchModalProps
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
@@ -317,12 +336,10 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#1E1E1E',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   helperText: {
     marginTop: 8,
-    color: '#607D8B',
     textAlign: 'right',
     fontSize: 13,
     fontFamily: Fonts?.arabic || undefined,
@@ -338,21 +355,17 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    backgroundColor: '#F0F4F8',
     borderRadius: 16,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
   },
   searchInput: {
     flex: 1,
     height: 46,
     textAlign: 'right',
     fontSize: 14,
-    color: '#111',
   },
   searchButton: {
-    backgroundColor: '#1E88E5',
     borderRadius: 16,
     paddingHorizontal: 18,
     height: 46,
@@ -365,7 +378,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   errorLabel: {
-    color: '#E53935',
     textAlign: 'center',
     marginVertical: 16,
     fontFamily: Fonts?.arabic || undefined,
@@ -379,11 +391,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     marginTop: 12,
-    color: '#0F172A',
   },
   emptySubtitle: {
     fontSize: 14,
-    color: '#607D8B',
     marginTop: 4,
   },
   resultsList: {
@@ -391,9 +401,7 @@ const styles = StyleSheet.create({
   },
   teacherCard: {
     borderRadius: 20,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E0E0E0',
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOpacity: 0.08,
@@ -432,24 +440,20 @@ const styles = StyleSheet.create({
   teacherName: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#1F2937',
     textAlign: 'right',
     fontFamily: Fonts?.arabicBold || undefined,
   },
   teacherSubject: {
     fontSize: 14,
-    color: '#1E88E5',
     textAlign: 'right',
   },
   teacherDescription: {
     fontSize: 13,
-    color: '#607D8B',
     textAlign: 'right',
     lineHeight: 18,
   },
   teacherPrimaryButton: {
     marginTop: 12,
-    backgroundColor: '#1E88E5',
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',

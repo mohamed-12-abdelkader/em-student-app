@@ -1,7 +1,7 @@
 // Fallback for using MaterialIcons on Android and web.
 
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { SymbolWeight, SymbolViewProps } from 'expo-symbols';
+import { SymbolViewProps, SymbolWeight } from 'expo-symbols';
 import { ComponentProps } from 'react';
 import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
 
@@ -33,6 +33,17 @@ const MAPPING = {
   'menu.book': 'menu-book',
   'person.fill': 'person',
   'grade.fill': 'grade',
+
+  // Educational Services Mappings
+  'graduationcap.fill': 'school',
+  'books.vertical.fill': 'library-books',
+  'chevron.left.slash.chevron.right': 'code',
+  'sparkles': 'auto-awesome',
+  'doc.text.magnifyingglass': 'plagiarism',
+  'wrench.and.screwdriver.fill': 'build',
+  'desktopcomputer': 'computer',
+  'questionmark.circle.fill': 'help',
+  'arrow.backward.circle.fill': 'arrow-circle-left',
 } as IconMapping;
 
 /**

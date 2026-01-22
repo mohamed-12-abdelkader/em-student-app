@@ -3,7 +3,7 @@ import storage from '@/utils/storage';
 import axios from 'axios';
 
 const baseUrl = axios.create({
-  baseURL: 'http://192.168.1.29:8000/',
+  baseURL: 'http://192.168.1.40:8000/',
   timeout: 10000, // 10 seconds timeout
   headers: {
     'Content-Type': 'application/json',

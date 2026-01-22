@@ -17,6 +17,9 @@ import {
   View,
 } from 'react-native';
 
+import { Colors } from '@/constants/theme';
+import { useTheme } from '@/contexts/ThemeContext';
+
 interface TeacherDetailsResponse {
   teacher: any;
   courses: any[];
@@ -26,6 +29,8 @@ interface TeacherDetailsResponse {
 export default function TeacherDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { theme } = useTheme();
+  const currentColors = Colors[theme];
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +56,7 @@ export default function TeacherDetailsScreen() {
   };
 
   const columnsCount = getColumnsCount();
-  const cardWidth: number = columnsCount > 1 
+  const cardWidth: number = columnsCount > 1
     ? (screenWidth - 32 - 20) / 2 // Subtract padding (16*2) and gap (20)
     : screenWidth - 32; // Full width minus padding
 
@@ -121,7 +126,17 @@ export default function TeacherDetailsScreen() {
       data?.common_grades && data.common_grades.length > 0 ? data.common_grades[0].name : 'مرحلة دراسية';
 
     return (
-      <View key={course.id} style={[styles.courseCard, { width: cardWidth }]}>
+      <View
+        key={course.id}
+        style={[
+          styles.courseCard,
+          {
+            width: cardWidth,
+            backgroundColor: currentColors.cardBackground,
+            shadowColor: theme === 'dark' ? '#000' : '#000',
+          }
+        ]}
+      >
         <View style={styles.courseImageWrapper}>
           <Image
             source={{
@@ -132,42 +147,46 @@ export default function TeacherDetailsScreen() {
             style={styles.courseImage}
             contentFit="cover"
           />
-          <View style={styles.courseBadgeRight}>
-            <Text style={styles.courseBadgeText}>{grade}</Text>
+          <View style={[styles.courseBadgeRight, { backgroundColor: currentColors.cardBackground }]}>
+            <Text style={[styles.courseBadgeText, { color: currentColors.text }]}>{grade}</Text>
           </View>
           <View
             style={[
               styles.courseBadgeLeft,
-              { backgroundColor: course.is_enrolled ? '#22c55e' : '#f97316' },
+              { backgroundColor: course.is_enrolled ? currentColors.success : currentColors.warning },
             ]}
           >
-            <Text style={styles.courseBadgeText}>{course.is_enrolled ? 'مشترك' : 'غير مشترك'}</Text>
+            <Text style={[styles.courseBadgeText, { color: '#fff' }]}>{course.is_enrolled ? 'مشترك' : 'غير مشترك'}</Text>
           </View>
         </View>
 
         <View style={styles.courseBody}>
-          <Text style={styles.courseTitle} numberOfLines={2}>
+          <Text style={[styles.courseTitle, { color: currentColors.text }]} numberOfLines={2}>
             {course.title}
           </Text>
           {course.description ? (
-            <Text style={styles.courseDescription} numberOfLines={3}>
+            <Text style={[styles.courseDescription, { color: currentColors.secondary }]} numberOfLines={3}>
               {course.description}
             </Text>
           ) : null}
 
           <View style={styles.courseMeta}>
             <View style={styles.courseMetaItem}>
-              <MaterialIcons name="ondemand-video" size={18} color="#2563eb" />
-              <Text style={styles.courseMetaText}>كورس أونلاين</Text>
+              <MaterialIcons name="ondemand-video" size={18} color={currentColors.primary} />
+              <Text style={[styles.courseMetaText, { color: currentColors.secondary }]}>كورس أونلاين</Text>
             </View>
             {course.price ? (
-              <Text style={styles.coursePrice}>{course.price} جنيه</Text>
+              <Text style={[styles.coursePrice, { color: currentColors.error }]}>{course.price} جنيه</Text>
             ) : null}
           </View>
         </View>
 
         <TouchableOpacity
-          style={[styles.courseCTA, course.is_enrolled && styles.courseCTAEnrolled]}
+          style={[
+            styles.courseCTA,
+            { backgroundColor: currentColors.primary },
+            course.is_enrolled && { backgroundColor: currentColors.success }
+          ]}
           onPress={() =>
             course.is_enrolled
               ? router.push(`/course/${course.id}` as never)
@@ -184,20 +203,35 @@ export default function TeacherDetailsScreen() {
 
   const renderTeacherLoading = () => (
     <View style={styles.teacherLoadingScreen}>
-      <View style={styles.teacherLoadingHero}>
-        <View style={styles.teacherLoadingAvatar} />
+      <View style={[
+        styles.teacherLoadingHero,
+        {
+          backgroundColor: currentColors.surface,
+          borderColor: currentColors.cardBorder
+        }
+      ]}>
+        <View style={[styles.teacherLoadingAvatar, { backgroundColor: currentColors.surfaceVariant }]} />
         <View style={styles.teacherLoadingTexts}>
-          <View style={styles.teacherLoadingLineWide} />
-          <View style={styles.teacherLoadingLineShort} />
+          <View style={[styles.teacherLoadingLineWide, { backgroundColor: currentColors.surfaceVariant }]} />
+          <View style={[styles.teacherLoadingLineShort, { backgroundColor: currentColors.surfaceVariant }]} />
         </View>
       </View>
       {Array.from({ length: 3 }).map((_, index) => (
-        <View key={index} style={styles.teacherLoadingCourseCard}>
-          <View style={styles.teacherLoadingThumb} />
+        <View
+          key={index}
+          style={[
+            styles.teacherLoadingCourseCard,
+            {
+              backgroundColor: currentColors.cardBackground,
+              borderColor: currentColors.cardBorder
+            }
+          ]}
+        >
+          <View style={[styles.teacherLoadingThumb, { backgroundColor: currentColors.surfaceVariant }]} />
           <View style={styles.teacherLoadingCourseTexts}>
-            <View style={styles.teacherLoadingLineWide} />
-            <View style={styles.teacherLoadingLineMedium} />
-            <View style={styles.teacherLoadingLineShort} />
+            <View style={[styles.teacherLoadingLineWide, { backgroundColor: currentColors.surfaceVariant }]} />
+            <View style={[styles.teacherLoadingLineMedium, { backgroundColor: currentColors.surfaceVariant }]} />
+            <View style={[styles.teacherLoadingLineShort, { backgroundColor: currentColors.surfaceVariant }]} />
           </View>
         </View>
       ))}
@@ -205,14 +239,14 @@ export default function TeacherDetailsScreen() {
   );
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: currentColors.background }]}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {loading ? (
           renderTeacherLoading()
         ) : error ? (
-          <View style={styles.errorBox}>
-            <MaterialIcons name="error-outline" size={48} color="#f87171" />
-            <Text style={styles.errorText}>{error}</Text>
+          <View style={[styles.errorBox, { backgroundColor: theme === 'dark' ? '#3f1111' : '#fff1f2' }]}>
+            <MaterialIcons name="error-outline" size={48} color={currentColors.error} />
+            <Text style={[styles.errorText, { color: currentColors.error }]}>{error}</Text>
           </View>
         ) : data?.teacher ? (
           <>
@@ -220,15 +254,15 @@ export default function TeacherDetailsScreen() {
 
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleRow}>
-                <MaterialIcons name="movie-filter" size={22} color="#2563eb" />
-                <Text style={styles.sectionTitle}>كل الكورسات المتاحة</Text>
+                <MaterialIcons name="movie-filter" size={22} color={currentColors.primary} />
+                <Text style={[styles.sectionTitle, { color: currentColors.text }]}>كل الكورسات المتاحة</Text>
               </View>
-              <View style={styles.searchInputRow}>
-                <MaterialIcons name="search" size={20} color="#94a3b8" />
+              <View style={[styles.searchInputRow, { backgroundColor: currentColors.inputBackground }]}>
+                <MaterialIcons name="search" size={20} color={currentColors.icon} />
                 <TextInput
                   placeholder="ابحث عن كورس بالاسم أو الوصف..."
-                  placeholderTextColor="#94a3b8"
-                  style={styles.searchInput}
+                  placeholderTextColor={currentColors.secondary}
+                  style={[styles.searchInput, { color: currentColors.text }]}
                   value={searchTerm}
                   onChangeText={setSearchTerm}
                 />
@@ -236,7 +270,7 @@ export default function TeacherDetailsScreen() {
             </View>
 
             {filteredCourses.length > 0 ? (
-              <View 
+              <View
                 style={[
                   styles.coursesGrid,
                   columnsCount > 1 && {
@@ -249,9 +283,9 @@ export default function TeacherDetailsScreen() {
                 {filteredCourses.map(renderCourseCard)}
               </View>
             ) : (
-              <View style={styles.emptyCourses}>
-                <MaterialIcons name="event-busy" size={48} color="#94a3b8" />
-                <Text style={styles.emptyCoursesText}>لا يوجد كورسات الآن، سيتم إضافتها قريباً</Text>
+              <View style={[styles.emptyCourses, { backgroundColor: currentColors.cardBackground }]}>
+                <MaterialIcons name="event-busy" size={48} color={currentColors.icon} />
+                <Text style={[styles.emptyCoursesText, { color: currentColors.text }]}>لا يوجد كورسات الآن، سيتم إضافتها قريباً</Text>
               </View>
             )}
           </>
@@ -259,36 +293,50 @@ export default function TeacherDetailsScreen() {
       </ScrollView>
 
       <Modal transparent visible={modalCourseId !== null} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.activationCard}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme === 'dark' ? 'rgba(0,0,0,0.7)' : 'rgba(15, 23, 42, 0.4)' }]}>
+          <View style={[styles.activationCard, { backgroundColor: currentColors.cardBackground }]}>
             <View style={styles.activationHeader}>
-              <MaterialIcons name="qr-code-scanner" size={28} color="#1E88E5" />
-              <Text style={styles.activationTitle}>تفعيل الكورس</Text>
+              <MaterialIcons name="qr-code-scanner" size={28} color={currentColors.primary} />
+              <Text style={[styles.activationTitle, { color: currentColors.text }]}>تفعيل الكورس</Text>
             </View>
-            <Text style={styles.activationSubtitle}>
+            <Text style={[styles.activationSubtitle, { color: currentColors.secondary }]}>
               أدخل كود التفعيل الذي حصلت عليه من المحاضر لإضافة الكورس إلى حسابك.
             </Text>
             <TextInput
               placeholder="مثال: ABCD-1234"
-              placeholderTextColor="#94A3B8"
-              style={styles.activationInput}
+              placeholderTextColor={currentColors.secondary}
+              style={[
+                styles.activationInput,
+                {
+                  borderColor: currentColors.inputBorder,
+                  color: currentColors.text,
+                  backgroundColor: currentColors.inputBackground
+                }
+              ]}
               value={activationCode}
               onChangeText={setActivationCode}
             />
             <View style={styles.activationActions}>
               <TouchableOpacity
-                style={styles.activationGhost}
+                style={[
+                  styles.activationGhost,
+                  {
+                    borderColor: currentColors.cardBorder,
+                    backgroundColor: 'transparent'
+                  }
+                ]}
                 onPress={() => {
                   setModalCourseId(null);
                   setActivationCode('');
                 }}
                 disabled={activateLoading}
               >
-                <Text style={styles.activationGhostText}>إلغاء</Text>
+                <Text style={[styles.activationGhostText, { color: currentColors.secondary }]}>إلغاء</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
                   styles.activationPrimary,
+                  { backgroundColor: currentColors.primary },
                   (!activationCode.trim() || activateLoading) && { opacity: 0.5 },
                 ]}
                 disabled={!activationCode.trim() || activateLoading}
@@ -306,8 +354,8 @@ export default function TeacherDetailsScreen() {
       </Modal>
 
       <Modal transparent visible={activationSuccessVisible} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.successCard}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme === 'dark' ? 'rgba(0,0,0,0.7)' : 'rgba(15, 23, 42, 0.4)' }]}>
+          <View style={[styles.successCard, { backgroundColor: currentColors.primary }]}>
             <View style={styles.successIconWrapper}>
               <MaterialIcons name="check-circle" size={48} color="#FFFFFF" />
             </View>
@@ -316,10 +364,10 @@ export default function TeacherDetailsScreen() {
               يمكنك الآن الدخول إلى الكورس والاستفادة من المحتوى فوراً.
             </Text>
             <TouchableOpacity
-              style={styles.successButton}
+              style={[styles.successButton, { backgroundColor: currentColors.cardBackground }]}
               onPress={() => setActivationSuccessVisible(false)}
             >
-              <Text style={styles.successButtonText}>رائع، لنبدأ</Text>
+              <Text style={[styles.successButtonText, { color: currentColors.primary }]}>رائع، لنبدأ</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -331,7 +379,6 @@ export default function TeacherDetailsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
   scrollContent: {
     paddingBottom: 40,
@@ -340,12 +387,10 @@ const styles = StyleSheet.create({
     margin: 24,
     padding: 24,
     borderRadius: 20,
-    backgroundColor: '#fff1f2',
     alignItems: 'center',
     gap: 12,
   },
   errorText: {
-    color: '#b91c1c',
     fontSize: 16,
     textAlign: 'center',
   },
@@ -356,18 +401,15 @@ const styles = StyleSheet.create({
   teacherLoadingHero: {
     borderRadius: 28,
     padding: 18,
-    backgroundColor: '#EDF2FF',
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 16,
     borderWidth: 1,
-    borderColor: '#DBEAFE',
   },
   teacherLoadingAvatar: {
     width: 64,
     height: 64,
     borderRadius: 22,
-    backgroundColor: '#DBEAFE',
   },
   teacherLoadingTexts: {
     flex: 1,
@@ -376,31 +418,25 @@ const styles = StyleSheet.create({
   teacherLoadingLineWide: {
     height: 16,
     borderRadius: 999,
-    backgroundColor: '#CBD5F5',
   },
   teacherLoadingLineMedium: {
     width: '70%',
     height: 12,
     borderRadius: 999,
-    backgroundColor: '#E2E8F0',
   },
   teacherLoadingLineShort: {
     width: '45%',
     height: 10,
     borderRadius: 999,
-    backgroundColor: '#E2E8F0',
   },
   teacherLoadingCourseCard: {
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
     overflow: 'hidden',
     flexDirection: 'row-reverse',
   },
   teacherLoadingThumb: {
     width: 110,
-    backgroundColor: '#F1F5F9',
   },
   teacherLoadingCourseTexts: {
     flex: 1,
@@ -420,12 +456,10 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#0f172a',
   },
   searchInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
     borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -434,7 +468,6 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     textAlign: 'right',
-    color: '#0f172a',
   },
   coursesGrid: {
     paddingHorizontal: 16,
@@ -442,10 +475,8 @@ const styles = StyleSheet.create({
     gap: 20,
   },
   courseCard: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 24,
     overflow: 'hidden',
-    shadowColor: '#000',
     shadowOpacity: 0.08,
     shadowOffset: { width: 0, height: 6 },
     shadowRadius: 12,
@@ -464,7 +495,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: 12,
-    backgroundColor: '#1e293b',
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -478,7 +508,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   courseBadgeText: {
-    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -490,12 +519,10 @@ const styles = StyleSheet.create({
   courseTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#0f172a',
     textAlign: 'right',
   },
   courseDescription: {
     fontSize: 13,
-    color: '#475569',
     textAlign: 'right',
     lineHeight: 20,
   },
@@ -511,24 +538,18 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   courseMetaText: {
-    color: '#475569',
     fontSize: 13,
   },
   coursePrice: {
-    color: '#dc2626',
     fontSize: 16,
     fontWeight: '700',
   },
   courseCTA: {
-    backgroundColor: '#2563eb',
     marginHorizontal: 18,
     marginBottom: 18,
     borderRadius: 16,
     paddingVertical: 14,
     alignItems: 'center',
-  },
-  courseCTAEnrolled: {
-    backgroundColor: '#22c55e',
   },
   courseCTAText: {
     color: '#FFFFFF',
@@ -539,24 +560,20 @@ const styles = StyleSheet.create({
     marginTop: 30,
     padding: 30,
     borderRadius: 24,
-    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     gap: 12,
   },
   emptyCoursesText: {
-    color: '#0f172a',
     fontSize: 16,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.4)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
   },
   activationCard: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
     borderRadius: 28,
     padding: 24,
     gap: 16,
@@ -569,23 +586,19 @@ const styles = StyleSheet.create({
   activationTitle: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#0f172a',
   },
   activationSubtitle: {
-    color: '#475569',
     fontSize: 14,
     textAlign: 'right',
     lineHeight: 20,
   },
   activationInput: {
     borderWidth: 1,
-    borderColor: '#BFDBFE',
     borderRadius: 18,
     paddingVertical: 12,
     paddingHorizontal: 16,
     textAlign: 'right',
     fontSize: 15,
-    color: '#0f172a',
   },
   activationActions: {
     flexDirection: 'row-reverse',
@@ -597,12 +610,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
   },
   activationGhostText: {
-    color: '#64748B',
     fontSize: 14,
     fontWeight: '600',
   },
@@ -610,7 +620,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     borderRadius: 16,
-    backgroundColor: '#1E88E5',
     alignItems: 'center',
   },
   activationPrimaryText: {
@@ -620,7 +629,6 @@ const styles = StyleSheet.create({
   },
   successCard: {
     width: '90%',
-    backgroundColor: '#1E88E5',
     borderRadius: 28,
     padding: 24,
     alignItems: 'center',
@@ -653,13 +661,11 @@ const styles = StyleSheet.create({
   },
   successButton: {
     marginTop: 8,
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     paddingVertical: 12,
     paddingHorizontal: 24,
   },
   successButtonText: {
-    color: '#1E88E5',
     fontWeight: '700',
     fontSize: 14,
   },
