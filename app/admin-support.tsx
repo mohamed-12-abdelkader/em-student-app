@@ -3,21 +3,21 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Animated,
-    Dimensions,
-    FlatList,
-    Image,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Animated,
+  Dimensions,
+  FlatList,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Socket } from 'socket.io-client';
@@ -26,14 +26,14 @@ import { Colors, Fonts } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { connectSocket } from '@/services/socket';
 import {
-    assignAdminToChat,
-    getAdminChats,
-    getChatMessages,
-    sendAdminMessage,
-    sendMediaMessage,
-    updateChatStatus,
-    type SupportChat,
-    type SupportMessage
+  assignAdminToChat,
+  getAdminChats,
+  getChatMessages,
+  sendAdminMessage,
+  sendMediaMessage,
+  updateChatStatus,
+  type SupportChat,
+  type SupportMessage
 } from '@/services/support-api';
 import storage from '@/utils/storage';
 
@@ -198,13 +198,13 @@ export default function AdminSupportScreen() {
           unread_count: number;
         }) => {
           if (!mounted) return;
-          
+
           // Validate data
           if (!data || !data.chat_id || !data.message) {
             console.error('Invalid new-chat-message data:', data);
             return;
           }
-          
+
           // Update chat in list with new unread count
           setChats((prev) => {
             const filtered = prev.filter((chat) => chat && chat.id);
@@ -420,7 +420,7 @@ export default function AdminSupportScreen() {
     try {
       // First, find the chat in the current list
       let chatData = chats.find((chat) => chat.id === chatId);
-      
+
       // If chat not found in list, try to assign and reload chats list
       if (!chatData) {
         try {
@@ -451,7 +451,7 @@ export default function AdminSupportScreen() {
         console.error('Chat not found:', chatId);
         throw new Error('Chat not found');
       }
-      
+
       if (!chatData.id) {
         console.error('Chat data missing id:', chatData);
         throw new Error('Invalid chat data received: missing id');
@@ -459,13 +459,13 @@ export default function AdminSupportScreen() {
 
       setSelectedChat(chatData);
       chatIdRef.current = chatData.id;
-      
+
       // Join chat room and mark as read via socket
       if (socketRef.current?.connected) {
         socketRef.current.emit('support:join-chat', chatId);
         socketRef.current.emit('support:mark-chat-read', chatId);
       }
-      
+
       // Messages will be loaded by the useEffect that watches selectedChat.id
     } catch (error: any) {
       console.error('Error loading chat:', error);
@@ -488,12 +488,12 @@ export default function AdminSupportScreen() {
       setMessages(sortedMessages);
       receivedIdsRef.current.clear();
       sortedMessages.forEach((msg) => receivedIdsRef.current.add(msg.id));
-      
+
       // Mark chat as read
       if (socketRef.current?.connected) {
         socketRef.current.emit('support:mark-chat-read', chatId);
       }
-      
+
       scrollToBottom();
     } catch (error: any) {
       console.error('Error loading messages:', error);
@@ -540,7 +540,7 @@ export default function AdminSupportScreen() {
         const response = await getAdminChats();
         const validChats = (response.chats || []).filter((chat) => chat && chat.id);
         setChats(validChats);
-        
+
         const updatedChat = validChats.find((chat) => chat.id === selectedChat.id);
         if (updatedChat) {
           setSelectedChat(updatedChat);
@@ -565,12 +565,12 @@ export default function AdminSupportScreen() {
       const response = await getAdminChats();
       const validChats = (response.chats || []).filter((chat) => chat && chat.id);
       setChats(validChats);
-      
+
       const updatedChat = validChats.find((chat) => chat.id === chatId);
       if (updatedChat && selectedChat?.id === chatId) {
         setSelectedChat(updatedChat);
       }
-      
+
       // Join chat room and mark as read
       if (socketRef.current?.connected) {
         socketRef.current.emit('support:join-chat', chatId);
@@ -590,12 +590,12 @@ export default function AdminSupportScreen() {
       const response = await getAdminChats();
       const validChats = (response.chats || []).filter((chat) => chat && chat.id);
       setChats(validChats);
-      
+
       const updatedChat = validChats.find((chat) => chat.id === chatId);
       if (updatedChat && selectedChat?.id === chatId) {
         setSelectedChat(updatedChat);
       }
-      
+
       Alert.alert('نجح', 'تم تحديث حالة المحادثة');
     } catch (error: any) {
       console.error('Error updating status:', error);
@@ -698,14 +698,14 @@ export default function AdminSupportScreen() {
             isMine
               ? [styles.myBubble, { backgroundColor: colors.primary }]
               : [
-                  styles.otherBubble,
-                  {
-                    backgroundColor: isAutoReply
-                      ? colors.surfaceVariant
-                      : colors.cardBackground,
-                    borderColor: colors.cardBorder,
-                  },
-                ],
+                styles.otherBubble,
+                {
+                  backgroundColor: isAutoReply
+                    ? colors.surfaceVariant
+                    : colors.cardBackground,
+                  borderColor: colors.cardBorder,
+                },
+              ],
           ]}
         >
           {!isMine && (
@@ -792,16 +792,25 @@ export default function AdminSupportScreen() {
               style={[
                 styles.chatItemAvatar,
                 {
-                  backgroundColor: colors.primary + '20',
+                  backgroundColor: item.student_avatar ? 'transparent' : colors.primary + '20',
                   borderColor: colors.primary + '40',
+                  overflow: 'hidden',
                 },
               ]}
             >
-              <MaterialIcons
-                name="person"
-                size={24}
-                color={colors.primary}
-              />
+              {item.student_avatar ? (
+                <Image
+                  source={{ uri: item.student_avatar }}
+                  style={{ width: '100%', height: '100%' }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <MaterialIcons
+                  name="person"
+                  size={24}
+                  color={colors.primary}
+                />
+              )}
             </View>
 
             {/* Name and Status */}
@@ -818,7 +827,7 @@ export default function AdminSupportScreen() {
                   </View>
                 )}
               </View>
-              
+
               {item.student_email && (
                 <Text style={[styles.chatItemEmail, { color: colors.secondary }]} numberOfLines={1}>
                   {item.student_email}
@@ -963,8 +972,8 @@ export default function AdminSupportScreen() {
                           backgroundColor: isActive
                             ? config.color
                             : colorScheme === 'dark'
-                            ? colors.surfaceVariant
-                            : colors.surface,
+                              ? colors.surfaceVariant
+                              : colors.surface,
                           borderColor: isActive ? config.color : colors.cardBorder,
                         },
                       ]}
@@ -1148,35 +1157,35 @@ export default function AdminSupportScreen() {
               },
             ]}
           >
-            {(selectedChat.current_intent || 
+            {(selectedChat.current_intent ||
               (selectedChat.bot_attempts !== undefined && selectedChat.bot_attempts > 0) ||
               selectedChat.escalation_reason ||
               selectedChat.escalated_at) && (
-              <TouchableOpacity
-                style={[
-                  styles.collapsibleHeader,
-                  botInfoCollapsed && styles.collapsibleHeaderCollapsed,
-                ]}
-                onPress={() => setBotInfoCollapsed(!botInfoCollapsed)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.collapsibleHeaderContent}>
+                <TouchableOpacity
+                  style={[
+                    styles.collapsibleHeader,
+                    botInfoCollapsed && styles.collapsibleHeaderCollapsed,
+                  ]}
+                  onPress={() => setBotInfoCollapsed(!botInfoCollapsed)}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.collapsibleHeaderContent}>
+                    <MaterialIcons
+                      name="smart-toy"
+                      size={16}
+                      color={colors.primary}
+                    />
+                    <Text style={[styles.collapsibleHeaderText, { color: colors.text }]}>
+                      معلومات البوت
+                    </Text>
+                  </View>
                   <MaterialIcons
-                    name="smart-toy"
-                    size={16}
-                    color={colors.primary}
+                    name={botInfoCollapsed ? 'expand-more' : 'expand-less'}
+                    size={20}
+                    color={colors.secondary}
                   />
-                  <Text style={[styles.collapsibleHeaderText, { color: colors.text }]}>
-                    معلومات البوت
-                  </Text>
-                </View>
-                <MaterialIcons
-                  name={botInfoCollapsed ? 'expand-more' : 'expand-less'}
-                  size={20}
-                  color={colors.secondary}
-                />
-              </TouchableOpacity>
-            )}
+                </TouchableOpacity>
+              )}
 
             {!botInfoCollapsed && (
               <View style={styles.collapsibleContent}>
@@ -1407,17 +1416,17 @@ const styles = StyleSheet.create({
   filtersContent: {
     paddingHorizontal: 16,
     gap: 10,
-    paddingVertical: 4,
+    paddingBottom: 4,
   },
   filterButton: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 24,
-    borderWidth: 1.5,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
     gap: 6,
-    minHeight: 40,
+    minHeight: 36,
   },
   filterIcon: {
     marginRight: 2,
@@ -1446,14 +1455,14 @@ const styles = StyleSheet.create({
   },
   chatItem: {
     padding: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     marginBottom: 12,
-    borderWidth: 1.5,
+    borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 3,
   },
   chatItemHeader: {
     flexDirection: 'row',
@@ -1601,16 +1610,18 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   bubble: {
-    maxWidth: '75%',
-    padding: 14,
+    maxWidth: '80%',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderRadius: 20,
     shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   myBubble: {
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 2,
   },
   otherBubble: {
     borderWidth: 1,
@@ -1666,8 +1677,9 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     borderWidth: 1,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
     maxHeight: 100,
+    justifyContent: 'center',
   },
   textInput: {
     fontSize: 15,

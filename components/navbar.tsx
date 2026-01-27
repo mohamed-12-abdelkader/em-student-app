@@ -19,22 +19,42 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { io, Socket } from 'socket.io-client';
 
 interface NotificationItem {
-  id: number;
+  id: number | string;
+  type: string; // "notification"
+  notification_type: string;
   title: string;
   message: string;
-  type: string;
+  description?: string | null;
   created_at: string;
   is_read: boolean;
   course_id?: number;
   course_title?: string;
+  lecture_id?: number;
+  lecture_title?: string;
+  video_id?: number;
+  file_id?: number;
+  exam_id?: number;
+  package_id?: number;
+  subject_id?: number;
+  lesson_id?: number;
+  assignment_id?: number;
+  department_id?: number;
   group_name?: string;
   sender_name?: string;
-  social_reaction_type?: string;
+  sender_id?: number;
+  post_id?: number;
+  comment_id?: number;
+  group_id?: number;
   metadata?: {
     last_message?: string;
+    message_count?: number;
+    last_sender?: string;
+    group_name?: string;
   };
+  social_reaction_type?: string;
 }
 
 const MESSAGE_NOTIFICATION_TYPES = [
@@ -65,6 +85,7 @@ export function Navbar() {
   const lastFetchTimeRef = useRef(0);
   const fetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
+  const socketRef = useRef<Socket | null>(null);
   const [scrollProgress, setScrollProgressState] = useState(0);
 
   useEffect(() => {
@@ -94,6 +115,10 @@ export function Navbar() {
         setNotifications([]);
         setUnreadCount(0);
         setHasFetchedNotifications(false);
+        if (socketRef.current) {
+          socketRef.current.disconnect();
+          socketRef.current = null;
+        }
       }
     } catch (error) {
       setIsLoggedIn(false);
@@ -110,11 +135,16 @@ export function Navbar() {
       setNotificationsLoading(true);
       setNotificationsError(null);
 
-      const response = await baseUrl.get('api/notifications/');
-      const list: NotificationItem[] = response.data?.notifications ?? [];
+      const [notifResponse, unreadResponse] = await Promise.all([
+        baseUrl.get('api/notifications', { params: { limit: 20 } }),
+        baseUrl.get('api/notifications/unread-count'),
+      ]);
+
+      const list: NotificationItem[] = notifResponse.data?.notifications ?? [];
       setNotifications(list);
-      const unread = list.filter((notif) => !notif.is_read).length;
-      setUnreadCount(unread);
+
+      const count = unreadResponse.data?.count ?? 0;
+      setUnreadCount(count);
     } catch (error: any) {
       console.error('Error fetching notifications:', error);
       setNotifications([]);
@@ -127,7 +157,7 @@ export function Navbar() {
       ) {
         try {
           await storage.multiRemove(['user', 'token', 'examAnswers', 'examTimeLeft']);
-        } catch {}
+        } catch { }
         router.replace('/login');
       }
     } finally {
@@ -186,6 +216,35 @@ export function Navbar() {
   }, []);
 
   useEffect(() => {
+    // Setup Socket.IO connection
+    if (user && token && !socketRef.current) {
+      const socket = io('http://192.168.1.40:8000', {
+        auth: { token },
+        transports: ['websocket', 'polling'],
+      });
+
+      socket.on('connect', () => {
+        console.log('Socket connected');
+      });
+
+      socket.on('notification:new', (notification: NotificationItem) => {
+        console.log('New notification received:', notification);
+        setNotifications((prev) => [notification, ...prev]);
+        setUnreadCount((prev) => prev + 1);
+      });
+
+      socketRef.current = socket;
+    }
+
+    return () => {
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
+    };
+  }, [user, token]);
+
+  useEffect(() => {
     const unsubscribe = subscribeScrollProgress((value) => setScrollProgressState(value));
     return unsubscribe;
   }, []);
@@ -195,17 +254,27 @@ export function Navbar() {
   };
 
   const getNotificationColor = (notification: NotificationItem) => {
-    switch (notification.type) {
+    const type = notification.notification_type || notification.type;
+    switch (type) {
       case 'lecture_added':
       case 'video_added':
       case 'file_added':
       case 'exam_added':
       case 'course_added':
+      case 'package_lesson_added':
+      case 'package_video_added':
+      case 'package_file_added':
+      case 'package_exam_added':
+      case 'package_assignment_added':
+      case 'exam_updated':
+      case 'live_stream_started':
+      case 'essay_exam_created':
         return '#1E88E5';
       case 'chat_message':
       case 'teacher_message':
       case 'student_message':
       case 'group_message':
+      case 'direct_message':
         return '#43A047';
       case 'social_comment':
       case 'social_reply':
@@ -223,20 +292,30 @@ export function Navbar() {
   };
 
   const getNotificationIcon = (notification: NotificationItem) => {
-    switch (notification.type) {
+    const type = notification.notification_type || notification.type;
+    switch (type) {
       case 'lecture_added':
       case 'course_added':
+      case 'package_lesson_added':
         return 'book-education-outline';
       case 'video_added':
+      case 'package_video_added':
+      case 'live_stream_started':
         return 'play-circle-outline';
       case 'file_added':
+      case 'package_file_added':
+      case 'package_assignment_added':
+      case 'essay_exam_created':
         return 'file-document-outline';
       case 'exam_added':
+      case 'package_exam_added':
+      case 'exam_updated':
         return 'clipboard-text-outline';
       case 'chat_message':
       case 'group_message':
       case 'teacher_message':
       case 'student_message':
+      case 'direct_message':
         return 'chat-processing';
       case 'social_comment':
       case 'social_reply':
@@ -268,36 +347,81 @@ export function Navbar() {
   };
 
   const getNotificationPath = (notification: NotificationItem) => {
-    switch (notification.type) {
+    const type = notification.notification_type || notification.type;
+    switch (type) {
       case 'lecture_added':
       case 'video_added':
       case 'file_added':
       case 'exam_added':
       case 'course_added':
+      case 'exam_updated':
+      case 'live_stream_started':
         return '/courses';
+      case 'package_lesson_added':
+      case 'package_video_added':
+      case 'package_file_added':
+      case 'package_exam_added':
+      case 'package_assignment_added':
+        return '/(tabs)/index'; // Or appropriate package route
       case 'chat_message':
       case 'teacher_message':
       case 'student_message':
       case 'group_message':
+      case 'direct_message':
         return '/profile';
       default:
         return '/(tabs)/index';
     }
   };
 
-  const markAsRead = useCallback(async (notificationId: number) => {
+  const markAsRead = useCallback(async (notificationId: number | string) => {
     try {
-      await baseUrl.put(`api/notifications/${notificationId}/read`);
+      if (!user || !token) return;
+
+      const idStr = String(notificationId);
+      let endpoint = `api/notifications/${idStr}/read`;
+
+      // If it has 'notification_' prefix, use the specific route or try to extract ID
+      // Based on docs: Endpoint 4 expects numeric ID. Endpoint 5 expects notification_ID pattern?
+      // Actually doc says Endpoint 5 is /api/notifications/notification_:notificationId/read 
+      // which implies the route is literally "notification_:id".
+      // If we have "notification_123", we can use that directly if the backend supports it via Endpoint 5.
+      // However, to be safe and consistent with "numeric only" constraint of Endpoint 4,
+      // if we have "notification_123", we should probably use the route that supports it.
+
+      if (idStr.startsWith('notification_')) {
+        // Use endpoint 5 style: /api/notifications/notification_123/read
+        endpoint = `api/notifications/${idStr}/read`;
+      } else if (!isNaN(Number(idStr))) {
+        // Use endpoint 4 style: /api/notifications/123/read
+        endpoint = `api/notifications/${idStr}/read`;
+      }
+
+      await baseUrl.put(endpoint);
+
       setNotifications((prev) =>
         prev.map((notif) =>
-          notif.id === notificationId ? { ...notif, is_read: true } : notif
+          notif.id == notificationId ? { ...notif, is_read: true } : notif
         )
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
     } catch (error) {
       console.error('Error marking notification as read:', error);
     }
-  }, []);
+  }, [user, token]);
+
+  const markAllAsRead = useCallback(async () => {
+    try {
+      if (!user || !token) return;
+      await baseUrl.put('api/notifications/read-all');
+      setNotifications((prev) =>
+        prev.map((notif) => ({ ...notif, is_read: true }))
+      );
+      setUnreadCount(0);
+    } catch (error) {
+      console.error('Error marking all notifications as read:', error);
+    }
+  }, [user, token]);
 
   const handleNotificationPress = async (
     notification: NotificationItem,
@@ -346,7 +470,7 @@ export function Navbar() {
           <Text style={[styles.notificationMessage, { color: colors.secondary }]} numberOfLines={3}>
             {notification.message}
           </Text>
-          {isMessageNotification(notification.type) && (
+          {isMessageNotification(notification.notification_type || notification.type) && (
             <View style={styles.notificationMeta}>
               {notification.group_name && (
                 <View style={[styles.badge, styles.badgeSuccess]}>
@@ -370,37 +494,53 @@ export function Navbar() {
               )}
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>
-                  {notification.type === 'lecture_added'
+                  {(notification.notification_type || notification.type) === 'lecture_added'
                     ? 'محاضرة'
-                    : notification.type === 'video_added'
-                    ? 'فيديو'
-                    : notification.type === 'file_added'
-                    ? 'ملف'
-                    : notification.type === 'exam_added'
-                    ? 'امتحان'
-                    : notification.type === 'course_added'
-                    ? 'كورس'
-                    : notification.type === 'chat_message'
-                    ? 'دردشة'
-                    : notification.type === 'teacher_message'
-                    ? 'رسالة مدرس'
-                    : notification.type === 'student_message'
-                    ? 'رسالة طالب'
-                    : notification.type === 'group_message'
-                    ? 'رسالة مجموعة'
-                    : notification.type === 'social_comment'
-                    ? 'تعليق'
-                    : notification.type === 'social_reply'
-                    ? 'رد'
-                    : notification.type === 'social_reaction'
-                    ? 'تفاعل'
-                    : notification.type === 'social_like'
-                    ? 'إعجاب'
-                    : notification.type === 'social_post'
-                    ? 'منشور اجتماعي'
-                    : notification.type === 'announcement'
-                    ? 'إعلان'
-                    : 'إشعار'}
+                    : (notification.notification_type || notification.type) === 'video_added'
+                      ? 'فيديو'
+                      : (notification.notification_type || notification.type) === 'file_added'
+                        ? 'ملف'
+                        : (notification.notification_type || notification.type) === 'exam_added'
+                          ? 'امتحان'
+                          : (notification.notification_type || notification.type) === 'course_added'
+                            ? 'كورس'
+                            : (notification.notification_type || notification.type) === 'chat_message'
+                              ? 'دردشة'
+                              : (notification.notification_type || notification.type) === 'teacher_message'
+                                ? 'رسالة مدرس'
+                                : (notification.notification_type || notification.type) === 'student_message'
+                                  ? 'رسالة طالب'
+                                  : (notification.notification_type || notification.type) === 'group_message'
+                                    ? 'رسالة مجموعة'
+                                    : (notification.notification_type || notification.type) === 'social_comment'
+                                      ? 'تعليق'
+                                      : (notification.notification_type || notification.type) === 'social_reply'
+                                        ? 'رد'
+                                        : (notification.notification_type || notification.type) === 'social_reaction'
+                                          ? 'تفاعل'
+                                          : (notification.notification_type || notification.type) === 'social_like'
+                                            ? 'إعجاب'
+                                            : (notification.notification_type || notification.type) === 'social_post'
+                                              ? 'منشور اجتماعي'
+                                              : (notification.notification_type || notification.type) === 'announcement'
+                                                ? 'إعلان'
+                                                : (notification.notification_type || notification.type) === 'package_lesson_added'
+                                                  ? 'درس جديد'
+                                                  : (notification.notification_type || notification.type) === 'package_video_added'
+                                                    ? 'فيديو باقة'
+                                                    : (notification.notification_type || notification.type) === 'package_file_added'
+                                                      ? 'ملف باقة'
+                                                      : (notification.notification_type || notification.type) === 'package_exam_added'
+                                                        ? 'امتحان باقة'
+                                                        : (notification.notification_type || notification.type) === 'package_assignment_added'
+                                                          ? 'واجب'
+                                                          : (notification.notification_type || notification.type) === 'live_stream_started'
+                                                            ? 'بث مباشر'
+                                                            : (notification.notification_type || notification.type) === 'direct_message'
+                                                              ? 'رسالة خاصة'
+                                                              : (notification.notification_type || notification.type) === 'essay_exam_created'
+                                                                ? 'امتحان مقالي'
+                                                                : 'إشعار'}
                 </Text>
               </View>
               {isUnread && (
@@ -416,10 +556,27 @@ export function Navbar() {
     );
   };
 
-  const messageNotifications = notifications.filter((notif) => isMessageNotification(notif.type));
-  const otherNotifications = notifications.filter((notif) => !isMessageNotification(notif.type));
+
+
+  const messageNotifications = notifications.filter((notif) => isMessageNotification(notif.notification_type || notif.type));
+  const otherNotifications = notifications.filter((notif) => !isMessageNotification(notif.notification_type || notif.type));
+  // Count unread message notifications specifically if needed, but unreadCount from API is global.
+  // We can roughly estimate split if we had all notifications, but since we paginate, we only know existing ones.
+  // For the badges, we will use the local calculation for messages, and difference for others, 
+  // OR we rely on unreadCount being total and attribute it. 
+  // Since we only fetch 20, let's just stick to local counts for the badges on the icons IF the unreadCount matches what we see.
+  // However, unreadCount from API is the truth source.
+  // Let's rely on local unread count for the "messages" vs "notifications" split in the UI for now, 
+  // or use the 'unreadCount' for the total bell, and maybe local for messages.
+  // Actually, better user experience: use 'unreadCount' for the bell, unless we can distinguish.
+  // The API doesn't seem to give separate counts.
+  // We'll use the API 'unreadCount' for the bell badge if > 0.
+
   const messageUnreadCount = messageNotifications.filter((notif) => !notif.is_read).length;
-  const otherUnreadCount = Math.max(unreadCount - messageUnreadCount, 0);
+  // If unreadCount (total) is greater than visible unread messages, assign remainder to bell.
+  const displayUnreadCount = Math.max(unreadCount, messageUnreadCount + otherNotifications.filter(n => !n.is_read).length);
+  const otherUnreadCount = displayUnreadCount - messageUnreadCount;
+
 
   // Hide navbar on support, messages, video, ai-learning and stream routes
   const hideOnRoutes = ['/support', '/messages', '/video', '/ai-learning', '/stream'];
@@ -474,10 +631,10 @@ export function Navbar() {
               onPress={toggleTheme}
               activeOpacity={0.8}
             >
-              <MaterialIcons 
-                name={theme === 'dark' ? 'light-mode' : 'dark-mode'} 
-                size={24} 
-                color={theme === 'dark' ? '#FBBF24' : colors.text} 
+              <MaterialIcons
+                name={theme === 'dark' ? 'light-mode' : 'dark-mode'}
+                size={24}
+                color={theme === 'dark' ? '#FBBF24' : colors.text}
               />
             </TouchableOpacity>
 
@@ -595,7 +752,7 @@ export function Navbar() {
               </View>
               <View style={styles.popoverFooter}>
                 <TouchableOpacity
-                  style={[styles.refreshButton, { backgroundColor: '#43A047' }]}
+                  style={[styles.refreshButton, { backgroundColor: '#43A047', flex: 1, marginRight: 8 }]}
                   onPress={() => fetchNotifications(true)}
                   disabled={notificationsLoading}
                 >
@@ -604,7 +761,15 @@ export function Navbar() {
                   ) : (
                     <MaterialIcons name="refresh" size={18} color="#FFFFFF" />
                   )}
-                  <Text style={styles.refreshButtonText}>تحديث الرسائل</Text>
+                  <Text style={styles.refreshButtonText}>تحديث</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.refreshButton, { backgroundColor: colors.primary, flex: 1 }]}
+                  onPress={markAllAsRead}
+                  disabled={notificationsLoading}
+                >
+                  <MaterialIcons name="done-all" size={18} color="#FFFFFF" />
+                  <Text style={styles.refreshButtonText}>قراءة الكل</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -674,7 +839,7 @@ export function Navbar() {
               </View>
               <View style={styles.popoverFooter}>
                 <TouchableOpacity
-                  style={styles.refreshButton}
+                  style={[styles.refreshButton, { flex: 1, marginRight: 8 }]}
                   onPress={() => fetchNotifications(true)}
                   disabled={notificationsLoading}
                 >
@@ -683,7 +848,15 @@ export function Navbar() {
                   ) : (
                     <MaterialIcons name="refresh" size={18} color="#FFFFFF" />
                   )}
-                  <Text style={styles.refreshButtonText}>تحديث الإشعارات</Text>
+                  <Text style={styles.refreshButtonText}>تحديث</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.refreshButton, { backgroundColor: colors.primary, flex: 1 }]}
+                  onPress={markAllAsRead}
+                  disabled={notificationsLoading}
+                >
+                  <MaterialIcons name="done-all" size={18} color="#FFFFFF" />
+                  <Text style={styles.refreshButtonText}>قراءة الكل</Text>
                 </TouchableOpacity>
               </View>
             </View>

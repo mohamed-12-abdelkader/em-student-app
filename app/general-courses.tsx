@@ -9,13 +9,12 @@ import {
   Dimensions,
   Modal,
   RefreshControl,
-  Image as RNImage,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -85,6 +84,12 @@ export default function GeneralCoursesScreen() {
   });
   const [createLoading, setCreateLoading] = useState(false);
   const [createErrors, setCreateErrors] = useState<{ [key: string]: string } | null>(null);
+
+  // Activation Modal State
+  const [activateModalVisible, setActivateModalVisible] = useState(false);
+  const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
+  const [activateCode, setActivateCode] = useState('');
+  const [activateLoading, setActivateLoading] = useState(false);
   const handleCreateFormChange = (field: string, value: any) => {
     setCreateForm((prev) => ({ ...prev, [field]: value }));
   };
@@ -125,21 +130,35 @@ export default function GeneralCoursesScreen() {
       if (createForm.price) formData.append('price', createForm.price);
       if (createForm.category) formData.append('category', createForm.category);
       if (createForm.image && createForm.image.uri) {
-        formData.append('image', createForm.image as any);
+        // @ts-ignore
+        formData.append('image', {
+          uri: createForm.image.uri,
+          name: createForm.image.name,
+          type: createForm.image.type,
+        });
       }
 
+      // Let Axios handle the Content-Type header with the correct boundary
       const response = await baseUrl.post('/api/general-courses', formData, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
       });
+
       if (response.data.success && response.data.course) {
         setCourses((prev) => [response.data.course, ...prev]);
         setCreateModalVisible(false);
-        setCreateForm({ title: '', description: '', price: '', category: '', image: undefined, imageUri: '' });
+        setCreateForm({
+          title: '',
+          description: '',
+          price: '',
+          category: '',
+          image: undefined,
+          imageUri: '',
+        });
         setCreateErrors(null);
+        Alert.alert('نجاح', 'تم إنشاء الكورس بنجاح');
       } else if (response.data.errors) {
-        // Validation errors
         const errors: { [key: string]: string } = {};
         for (const err of response.data.errors) {
           if (err.path && err.path[0]) errors[err.path[0]] = err.message;
@@ -149,6 +168,7 @@ export default function GeneralCoursesScreen() {
         Alert.alert('خطأ', response.data.message || 'فشل في إنشاء الكورس');
       }
     } catch (err: any) {
+      console.error('Create course error:', err);
       if (err?.response?.data?.errors) {
         const errors: { [key: string]: string } = {};
         for (const e of err.response.data.errors) {
@@ -162,7 +182,7 @@ export default function GeneralCoursesScreen() {
       setCreateLoading(false);
     }
   };
-  // Create Modal UI
+
   const CATEGORY_OPTIONS = [
     { label: 'برمجة', value: 'برمجة' },
     { label: 'لغات', value: 'لغات' },
@@ -178,85 +198,131 @@ export default function GeneralCoursesScreen() {
       transparent
       onRequestClose={() => setCreateModalVisible(false)}
     >
-      <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', alignItems: 'center' }}>
-        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 20, padding: 24, width: '92%', maxWidth: 420, elevation: 8 }}>
-          <Text style={{ fontSize: 22, fontWeight: 'bold', color: colors.text, marginBottom: 18, textAlign: 'center', letterSpacing: 0.5 }}>إنشاء كورس جديد</Text>
-          <TextInput
-            style={{ borderWidth: 1, borderColor: createErrors?.title ? colors.error : colors.cardBorder, borderRadius: 10, marginBottom: 10, padding: 10, color: colors.text, fontSize: 16, backgroundColor: colors.inputBackground }}
-            placeholder="العنوان *"
-            value={createForm.title}
-            onChangeText={(v) => handleCreateFormChange('title', v)}
-            placeholderTextColor={colors.secondary}
-          />
-          {createErrors?.title && <Text style={{ color: colors.error, marginBottom: 6, fontSize: 13 }}>{createErrors.title}</Text>}
-          <TextInput
-            style={{ borderWidth: 1, borderColor: createErrors?.description ? colors.error : colors.cardBorder, borderRadius: 10, marginBottom: 10, padding: 10, color: colors.text, fontSize: 15, minHeight: 60, textAlignVertical: 'top', backgroundColor: colors.inputBackground }}
-            placeholder="الوصف"
-            value={createForm.description}
-            onChangeText={(v) => handleCreateFormChange('description', v)}
-            multiline
-            placeholderTextColor={colors.secondary}
-          />
-          <TextInput
-            style={{ borderWidth: 1, borderColor: createErrors?.price ? colors.error : colors.cardBorder, borderRadius: 10, marginBottom: 10, padding: 10, color: colors.text, fontSize: 16, backgroundColor: colors.inputBackground }}
-            placeholder="السعر *"
-            value={createForm.price}
-            onChangeText={(v) => handleCreateFormChange('price', v.replace(/[^0-9.]/g, ''))}
-            keyboardType="decimal-pad"
-            placeholderTextColor={colors.secondary}
-          />
-          {createErrors?.price && <Text style={{ color: colors.error, marginBottom: 6, fontSize: 13 }}>{createErrors.price}</Text>}
-          {/* Category select */}
-          <View style={{ marginBottom: 10 }}>
-            <Text style={{ color: colors.text, fontSize: 15, marginBottom: 4 }}>التصنيف *</Text>
-            <View style={{ borderWidth: 1, borderColor: createErrors?.category ? colors.error : colors.cardBorder, borderRadius: 10, backgroundColor: colors.inputBackground }}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', padding: 6, gap: 8 }}>
-                {CATEGORY_OPTIONS.map(opt => (
-                  <TouchableOpacity
-                    key={opt.value}
-                    style={{
-                      backgroundColor: createForm.category === opt.value ? colors.primary : 'transparent',
-                      borderRadius: 8,
-                      paddingHorizontal: 14,
-                      paddingVertical: 8,
-                      marginRight: 6,
-                      borderWidth: createForm.category === opt.value ? 0 : 1,
-                      borderColor: colors.cardBorder,
-                    }}
-                    onPress={() => handleCreateFormChange('category', opt.value)}
-                  >
-                    <Text style={{ color: createForm.category === opt.value ? '#fff' : colors.text, fontWeight: 'bold', fontSize: 15 }}>{opt.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-            {createErrors?.category && <Text style={{ color: colors.error, marginTop: 4, fontSize: 13 }}>{createErrors.category}</Text>}
-          </View>
-          {/* صورة الكورس */}
-          <TouchableOpacity
-            style={{ borderWidth: 1, borderColor: colors.cardBorder, borderRadius: 10, marginBottom: 14, padding: 14, alignItems: 'center', backgroundColor: colors.inputBackground, flexDirection: 'row', justifyContent: 'center', gap: 8 }}
-            onPress={handleCreateImagePick}
-          >
-            <MaterialIcons name="image" size={22} color={colors.primary} />
-            <Text style={{ color: colors.primary, fontSize: 15 }}>إضافة صورة</Text>
-          </TouchableOpacity>
-          {createForm.imageUri ? (
-            <RNImage source={{ uri: createForm.imageUri }} style={{ width: 120, height: 80, borderRadius: 10, alignSelf: 'center', marginBottom: 10 }} />
-          ) : null}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
-            <TouchableOpacity
-              style={{ backgroundColor: colors.success, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 10, flex: 1, marginRight: 8, alignItems: 'center', elevation: 2 }}
-              onPress={handleCreateSubmit}
-              disabled={createLoading}
-            >
-              <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 17 }}>{createLoading ? 'جاري الإنشاء...' : 'إنشاء'}</Text>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>✨ إنشاء كورس جديد</Text>
+            <TouchableOpacity onPress={() => setCreateModalVisible(false)} style={styles.closeButton}>
+              <MaterialIcons name="close" size={24} color={colors.secondary} />
             </TouchableOpacity>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalContent}>
+            {/* Image Picker Section */}
+            <TouchableOpacity style={styles.imagePicker} onPress={handleCreateImagePick} activeOpacity={0.8}>
+              {createForm.imageUri ? (
+                <>
+                  <Image source={{ uri: createForm.imageUri }} style={styles.pickedImage} contentFit="cover" />
+                  <View style={styles.editImageOverlay}>
+                    <MaterialIcons name="edit" size={20} color="#fff" />
+                  </View>
+                </>
+              ) : (
+                <View style={styles.imagePlaceholder}>
+                  <View style={styles.iconCircle}>
+                    <MaterialIcons name="add-photo-alternate" size={32} color={colors.primary} />
+                  </View>
+                  <Text style={styles.imagePlaceholderText}>إضافة صورة الكورس</Text>
+                  <Text style={styles.imagePlaceholderSubText}>PNG, JPG حتى 5MB</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Title Input */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>عنوان الكورس <Text style={styles.required}>*</Text></Text>
+              <TextInput
+                style={[styles.input, createErrors?.title && styles.inputError]}
+                placeholder="مثال: أساسيات البرمجة بلغة بايثون"
+                value={createForm.title}
+                onChangeText={(v) => handleCreateFormChange('title', v)}
+                placeholderTextColor={colors.secondary + '80'}
+              />
+              {createErrors?.title && <Text style={styles.errorText}>{createErrors.title}</Text>}
+            </View>
+
+            {/* Category Selection */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>التصنيف <Text style={styles.required}>*</Text></Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoriesContainer}>
+                {CATEGORY_OPTIONS.map((opt) => {
+                  const isSelected = createForm.category === opt.value;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[
+                        styles.categoryChip,
+                        isSelected && { backgroundColor: getCategoryColor(opt.value), borderColor: getCategoryColor(opt.value) }
+                      ]}
+                      onPress={() => handleCreateFormChange('category', opt.value)}
+                    >
+                      <Text style={[styles.categoryChipText, isSelected && { color: '#fff' }]}>
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              {createErrors?.category && <Text style={styles.errorText}>{createErrors.category}</Text>}
+            </View>
+
+            {/* Price Input */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>السعر (ج.م) <Text style={styles.required}>*</Text></Text>
+              <View style={styles.priceInputContainer}>
+                <TextInput
+                  style={[styles.input, styles.priceInput, createErrors?.price && styles.inputError]}
+                  placeholder="0.00"
+                  value={createForm.price}
+                  onChangeText={(v) => handleCreateFormChange('price', v.replace(/[^0-9.]/g, ''))}
+                  keyboardType="decimal-pad"
+                  placeholderTextColor={colors.secondary + '80'}
+                />
+                <View style={styles.currencyBadge}>
+                  <Text style={styles.currencyText}>EGP</Text>
+                </View>
+              </View>
+              {createErrors?.price && <Text style={styles.errorText}>{createErrors.price}</Text>}
+            </View>
+
+            {/* Description Input */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>وصف الكورس</Text>
+              <TextInput
+                style={[styles.input, styles.textArea, createErrors?.description && styles.inputError]}
+                placeholder="اكتب وصفاً مختصراً ودقيقاً لمحتوى الكورس..."
+                value={createForm.description}
+                onChangeText={(v) => handleCreateFormChange('description', v)}
+                multiline
+                numberOfLines={4}
+                textAlignVertical="top"
+                placeholderTextColor={colors.secondary + '80'}
+              />
+            </View>
+          </ScrollView>
+
+          <View style={styles.modalFooter}>
             <TouchableOpacity
-              style={{ backgroundColor: colors.error, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 10, flex: 1, marginLeft: 8, alignItems: 'center', elevation: 2 }}
+              style={[styles.cancelButton]}
               onPress={() => setCreateModalVisible(false)}
               disabled={createLoading}
             >
-              <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 17 }}>إلغاء</Text>
+              <Text style={styles.cancelButtonText}>إلغاء</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.createButton, createLoading && styles.disabledButton]}
+              onPress={handleCreateSubmit}
+              disabled={createLoading}
+            >
+              {createLoading ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Text style={styles.createButtonText}>إنشاء الكورس</Text>
+                  <MaterialIcons name="arrow-back" size={18} color="#fff" style={{ transform: [{ rotate: '180deg' }] }} />
+                </>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -325,10 +391,45 @@ export default function GeneralCoursesScreen() {
   };
 
   const handlePurchaseCourse = (courseId: number) => {
-    // TODO: Implement purchase logic
-    console.log('Purchase course:', courseId);
-    // You can navigate to a purchase page or show a modal
-    // router.push(`/purchase-course/${courseId}` as never);
+    setSelectedCourseId(courseId);
+    setActivateCode('');
+    setActivateModalVisible(true);
+  };
+
+  const handleActivateSubmit = async () => {
+    if (!selectedCourseId || !activateCode) {
+      Alert.alert('تنبيه', 'يرجى إدخال كود التفعيل');
+      return;
+    }
+
+    setActivateLoading(true);
+    try {
+      const token = await storage.getItem('token');
+      const response = await baseUrl.post('/api/general-courses/activate', {
+        courseId: selectedCourseId,
+        code: activateCode
+      }, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (response.data.success) {
+        Alert.alert('نجاح', 'تم تفعيل الكورس بنجاح');
+        setActivateModalVisible(false);
+        setActivateCode('');
+        setSelectedCourseId(null);
+        // Refresh the courses list to update the enrollment status
+        fetchCourses();
+      } else {
+        Alert.alert('خطأ', response.data.message || 'فشل في تفعيل الكورس');
+      }
+    } catch (err: any) {
+      console.error('Activate course error:', err);
+      Alert.alert('خطأ', err?.response?.data?.message || 'كود التفعيل غير صحيح أو مستخدم من قبل');
+    } finally {
+      setActivateLoading(false);
+    }
   };
 
   const getCategoryColor = (category: string): string => {
@@ -441,13 +542,11 @@ export default function GeneralCoursesScreen() {
         key={course.id}
         style={[styles.courseCard, { width: cardWidth }]}
         onPress={() => {
-          if (course.is_enrolled) {
-            router.push(`/general-course/${course.id}` as never);
-          }
+          router.push(`/general-course/${course.id}` as never);
         }}
         activeOpacity={0.8}
       >
-        <View style={[styles.courseImageContainer, { backgroundColor: categoryColor + '20' }]}> 
+        <View style={[styles.courseImageContainer, { backgroundColor: categoryColor + '20' }]}>
           {course.image ? (
             <Image source={{ uri: course.image }} style={styles.courseImage} contentFit="cover" />
           ) : (
@@ -597,6 +696,68 @@ export default function GeneralCoursesScreen() {
     </Modal>
   );
 
+  const renderActivateModal = () => (
+    <Modal
+      visible={activateModalVisible}
+      animationType="slide"
+      transparent
+      onRequestClose={() => setActivateModalVisible(false)}
+    >
+      <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', alignItems: 'center' }}>
+        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 24, width: '90%' }}>
+          <View style={{ alignItems: 'center', marginBottom: 20 }}>
+            <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primary + '20', justifyContent: 'center', alignItems: 'center', marginBottom: 16 }}>
+              <MaterialIcons name="vpn-key" size={32} color={colors.primary} />
+            </View>
+            <Text style={{ fontSize: 22, fontWeight: 'bold', color: colors.text, textAlign: 'center', fontFamily: Fonts?.arabicBold }}>تفعيل الكورس</Text>
+          </View>
+
+          <View style={{ marginBottom: 20 }}>
+            <Text style={{ fontSize: 14, color: colors.secondary, marginBottom: 8, textAlign: 'right', fontFamily: Fonts?.arabic }}>كود التفعيل</Text>
+            <TextInput
+              style={{
+                borderWidth: 1,
+                borderColor: colors.cardBorder,
+                borderRadius: 12,
+                padding: 16,
+                color: colors.text,
+                fontSize: 18,
+                textAlign: 'center',
+                letterSpacing: 2,
+                backgroundColor: colors.inputBackground
+              }}
+              placeholder="XXXX-XXXX"
+              value={activateCode}
+              onChangeText={setActivateCode}
+              placeholderTextColor={colors.secondary + '80'}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+            <TouchableOpacity
+              style={{ backgroundColor: colors.primary, paddingVertical: 14, borderRadius: 12, flex: 1, alignItems: 'center' }}
+              onPress={handleActivateSubmit}
+              disabled={activateLoading}
+            >
+              <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 16, fontFamily: Fonts?.arabicBold }}>
+                {activateLoading ? 'جاري التفعيل...' : 'تفعيل الكورس'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ backgroundColor: colors.error + '20', paddingVertical: 14, borderRadius: 12, flex: 1, alignItems: 'center' }}
+              onPress={() => setActivateModalVisible(false)}
+              disabled={activateLoading}
+            >
+              <Text style={{ color: colors.error, fontWeight: 'bold', fontSize: 16, fontFamily: Fonts?.arabicBold }}>إلغاء</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
@@ -626,6 +787,7 @@ export default function GeneralCoursesScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {renderEditModal()}
       {renderCreateModal()}
+      {renderActivateModal()}
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
@@ -917,6 +1079,228 @@ const createStyles = (colors: typeof Colors.light) => StyleSheet.create({
     textAlign: 'center',
     marginTop: 16,
     fontFamily: Fonts?.arabic || undefined,
+  },
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContainer: {
+    backgroundColor: colors.cardBackground,
+    width: '94%',
+    maxWidth: 500,
+    maxHeight: '90%',
+    borderRadius: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 10,
+    overflow: 'hidden',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.cardBorder,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: colors.text,
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  closeButton: {
+    padding: 8,
+    borderRadius: 50,
+    backgroundColor: colors.inputBackground,
+  },
+  modalContent: {
+    padding: 20,
+  },
+  imagePicker: {
+    width: '100%',
+    height: 180,
+    backgroundColor: colors.inputBackground,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: colors.cardBorder,
+    borderStyle: 'dashed',
+    marginBottom: 24,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pickedImage: {
+    width: '100%',
+    height: '100%',
+  },
+  editImageOverlay: {
+    position: 'absolute',
+    bottom: 12,
+    right: 12,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    padding: 8,
+    borderRadius: 20,
+  },
+  imagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.cardBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  imagePlaceholderText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.primary,
+    marginBottom: 4,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  imagePlaceholderSubText: {
+    fontSize: 13,
+    color: colors.secondary,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  inputGroup: {
+    marginBottom: 20,
+  },
+  label: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: 8,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  required: {
+    color: colors.error,
+  },
+  input: {
+    backgroundColor: colors.inputBackground,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: colors.text,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  inputError: {
+    borderColor: colors.error,
+  },
+  textArea: {
+    minHeight: 120,
+    paddingTop: 12,
+  },
+  errorText: {
+    color: colors.error,
+    fontSize: 13,
+    marginTop: 6,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  categoriesContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 4,
+  },
+  categoryChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.inputBackground,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  categoryChipText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.text,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  priceInputContainer: {
+    position: 'relative',
+  },
+  priceInput: {
+    paddingLeft: 60,
+  },
+  currencyBadge: {
+    position: 'absolute',
+    left: 12,
+    top: 12,
+    backgroundColor: colors.cardBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  currencyText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: colors.secondary,
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    padding: 20,
+    borderTopWidth: 1,
+    borderTopColor: colors.cardBorder,
+    gap: 12,
+  },
+  cancelButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.secondary,
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  createButton: {
+    flex: 2,
+    backgroundColor: colors.primary,
+    paddingVertical: 14,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  disabledButton: {
+    opacity: 0.7,
+  },
+  createButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
   },
 });
 

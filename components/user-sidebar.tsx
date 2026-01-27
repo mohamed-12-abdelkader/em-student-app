@@ -37,7 +37,7 @@ const adminLinks: SidebarLink[] = [
   { id: 'a3', to: '/chat/team', icon: 'forum', label: 'دردشة الفريق', gradient: ['#43E97B', '#38F9D7'] }, // Guessed path
   { id: 'a4', to: '/all-students', icon: 'people', label: 'كل الطلاب', gradient: ['#FA709A', '#FEE140'] },
   { id: 'a5', to: '/social', icon: 'public', label: 'EM Social', gradient: ['#30CFD0', '#330867'] },
-  { id: 'a6', to: '/packages', icon: 'inventory', label: 'إدارة الباقات', gradient: ['#a18cd1', '#fbc2eb'] },
+  { id: 'a6', to: '/admin-packages', icon: 'inventory', label: 'إدارة الباقات', gradient: ['#a18cd1', '#fbc2eb'] },
   { id: 'a7', to: '/assignment', icon: 'assignment', label: 'المهام', gradient: ['#f093fb', '#f5576c'] },
   { id: 'a8', to: '/question-bank', icon: 'library-books', label: 'بنك الأسئلة', gradient: ['#5ee7df', '#b490ca'] },
   { id: 'a9', to: '/competition/create', icon: 'emoji-events', label: 'إنشاء مسابقة', gradient: ['#ff9a9e', '#fecfef'] },

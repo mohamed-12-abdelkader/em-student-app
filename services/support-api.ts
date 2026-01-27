@@ -14,6 +14,7 @@ export interface SupportChat {
   escalated_at?: string | null;
   student_name?: string;
   student_email?: string;
+  student_avatar?: string;
   unread_count?: number;
 }
 
@@ -94,21 +95,21 @@ export const sendMediaMessage = async (
   }
 
   const formData = new FormData();
-  
+
   // Append file - React Native FormData format
   formData.append('file', {
     uri: file.uri,
     type: file.type || 'image/jpeg',
     name: file.name || `file-${Date.now()}.jpg`,
   } as any);
-  
+
   if (text) {
     formData.append('text', text);
   }
   if (chatId) {
     formData.append('chat_id', String(chatId));
   }
-  
+
   // Axios will automatically set Content-Type with boundary for FormData
   const response = await baseUrl.post('/api/support/messages/media', formData);
   return response.data;
@@ -126,21 +127,21 @@ export const sendAudioMessage = async (
   }
 
   const formData = new FormData();
-  
+
   // Append audio - React Native FormData format
   formData.append('audio', {
     uri: audio.uri,
     type: audio.type || 'audio/m4a',
     name: audio.name || `audio-${Date.now()}.m4a`,
   } as any);
-  
+
   if (duration) {
     formData.append('duration', String(duration));
   }
   if (chatId) {
     formData.append('chat_id', String(chatId));
   }
-  
+
   // Axios will automatically set Content-Type with boundary for FormData
   const response = await baseUrl.post('/api/support/messages/audio', formData);
   return response.data;

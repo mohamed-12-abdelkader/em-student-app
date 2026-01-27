@@ -9,12 +9,12 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions
 } from 'react-native';
 
 import { TeacherSearchModal } from '@/components/teacher-search-modal';
@@ -35,20 +35,14 @@ export function MyTeachersSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchVisible, setSearchVisible] = useState(false);
-  const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
-
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      setScreenWidth(window.width);
-    });
-    return () => subscription?.remove();
-  }, []);
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
 
   const getCardWidth = () => {
     if (teachers.length === 1) {
-      return screenWidth * 0.9;
+      return isTablet ? 350 : width - 40;
     }
-    return 250;
+    return isTablet ? 300 : 250;
   };
 
   const fetchTeachers = async () => {
@@ -347,7 +341,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts?.arabicSemiBold || undefined,
   },
   teachersScrollView: {
-    flexGrow: 0,
+    flexGrow: 0, direction: "rtl"
   },
   teachersScrollContent: {
     paddingHorizontal: 20,
@@ -356,11 +350,11 @@ const styles = StyleSheet.create({
   },
   teacherCard: {
     borderRadius: 24,
-    borderWidth: 1.5,
+    borderWidth: 1,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.12,
     shadowRadius: 16,
     elevation: 6,
     marginVertical: 4,

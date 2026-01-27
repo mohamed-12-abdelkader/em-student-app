@@ -1,6 +1,6 @@
 import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } from '@react-navigation/native';
 import * as Notifications from 'expo-notifications';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { I18nManager, Platform, View } from 'react-native';
@@ -45,6 +45,9 @@ export default function RootLayout() {
     syncPushTokenWithServer();
   }, []);
 
+  const segments = useSegments();
+  const hideNavbars = (segments as string[]).includes('admin-support');
+
   useEffect(() => {
     notificationResponseListener.current = Notifications.addNotificationResponseReceivedListener(
       (response) => {
@@ -66,7 +69,7 @@ export default function RootLayout() {
         <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
           <NavigationThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
             <View style={{ flex: 1 }}>
-              <Navbar />
+              {!hideNavbars && <Navbar />}
               <View style={{ flex: 1 }}>
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -101,9 +104,10 @@ export default function RootLayout() {
                   <Stack.Screen name="signup" options={{ headerShown: false }} />
                   <Stack.Screen name="welcome" options={{ headerShown: false }} />
                   <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+                  <Stack.Screen name="admin-support" options={{ headerShown: false }} />
                 </Stack>
               </View>
-              <BottomNavbar />
+              {!hideNavbars && <BottomNavbar />}
             </View>
             <StatusBar style="auto" />
           </NavigationThemeProvider>

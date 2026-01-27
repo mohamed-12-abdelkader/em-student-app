@@ -27,16 +27,16 @@ const isSmallScreen = SCREEN_WIDTH < 375;
 const adminLinks: AdminLink[] = [
 
   { id: 'management', label: 'لوحة التحكم', icon: 'dashboard', route: '/admin-management' },
- 
+
   { id: 'all_students', label: 'كل الطلاب', icon: 'people', route: '/all-students' },
   { id: 'social', label: 'EM Social', icon: 'public', route: '/social' },
-  { id: 'packages-management', label: 'إدارة الباقات', icon: 'inventory-2', route: '/packages-management' },
+  { id: 'packages-management', label: 'إدارة الباقات', icon: 'inventory-2', route: '/admin-packages' },
 
   { id: 'question-bank-dashboard', label: 'لوحة تحكم بنك الأسئلة', icon: 'library-books', route: '/questionBank' },
- 
+
   { id: 'allComps', label: 'عرض المسابقات', icon: 'leaderboard', route: '/allComps' },
-  
-  
+
+
   { id: 'leagues', label: 'إدارة الدوريات', icon: 'leaderboard', route: '/leagues' },
   { id: 'general-courses', label: 'إدارة الكورسات العامة', icon: 'menu-book', route: '/general-courses' },
   { id: 'support-chat', label: 'شات الدعم الفني', icon: 'support-agent', route: '/admin-support' },

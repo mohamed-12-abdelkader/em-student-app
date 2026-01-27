@@ -2,7 +2,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect } from 'react';
-import { Dimensions, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, I18nManager, Image, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   FadeInDown,
@@ -17,6 +17,9 @@ const { width } = Dimensions.get('window');
 
 export function HeroSection() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
+  const isRTL = I18nManager.isRTL;
 
   // Shared values for animations
   const decorativeRotate = useSharedValue(0);
@@ -39,7 +42,7 @@ export function HeroSection() {
   }));
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isTablet && styles.containerTablet]}>
       {/* Background Layer - Blue 500 Dominant Gradient */}
       <LinearGradient
         colors={[DARK_BLUE, PRIMARY_BLUE, LIGHT_BLUE]}
@@ -52,13 +55,17 @@ export function HeroSection() {
       <Animated.View style={[styles.glowOrb, styles.glowOrbTop, animatedBgCircleStyle]} />
       <View style={[styles.glowOrb, styles.glowOrbBottom]} />
 
-      <View style={styles.contentContainer}>
+      <View style={[
+        styles.contentContainer,
+        isTablet && styles.contentContainerTablet,
+        isTablet && { flexDirection: isRTL ? 'row-reverse' : 'row' }
+      ]}>
 
         {/* Hero Illustration */}
-        <View style={styles.illustrationContainer}>
+        <View style={[styles.illustrationContainer, isTablet && styles.illustrationContainerTablet]}>
           <Image
             source={require('@/assets/images/a2903be1-1c60-4edb-8090-9e487fc068e2.png')}
-            style={styles.illustration}
+            style={[styles.illustration, isTablet && styles.illustrationTablet]}
             resizeMode="contain"
           />
           {/* Glass Card Badge */}
@@ -74,23 +81,27 @@ export function HeroSection() {
         </View>
 
         {/* Text Content */}
-        <View style={styles.textWrapper}>
+        <View style={[
+          styles.textWrapper,
+          isTablet && styles.textWrapperTablet,
+          isTablet && { alignItems: isRTL ? 'flex-start' : 'flex-end' }
+        ]}>
           <Animated.Text
             entering={FadeInDown.delay(200).springify()}
-            style={styles.mainHeading}
+            style={[styles.mainHeading, isTablet && styles.mainHeadingTablet]}
           >
             اكتشف مستقبل التعليم  <Text style={styles.highlightText}>EM Academy</Text>
           </Animated.Text>
 
           <Animated.Text
             entering={FadeInDown.delay(350).springify()}
-            style={styles.subHeading}
+            style={[styles.subHeading, isTablet && styles.subHeadingTablet]}
           >
             منصة تعليمية متكاملة تجمع بين أحدث تقنيات التعليم والذكاء الاصطناعي لضمان تفوقك.
           </Animated.Text>
 
           {/* Action Buttons */}
-          <View style={styles.actionsRow}>
+          <View style={[styles.actionsRow, isTablet && styles.actionsRowTablet]}>
             <Animated.View entering={FadeInDown.delay(500).springify()}>
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -257,5 +268,46 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '700',
+  },
+  // Tablet Responsive Styles
+  containerTablet: {
+    minHeight: 500,
+    justifyContent: 'center',
+    paddingTop: 80,
+  },
+  contentContainerTablet: {
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    maxWidth: '92%',
+    gap: 40,
+    paddingVertical: 40,
+  },
+  illustrationContainerTablet: {
+    flex: 1,
+    marginBottom: 0,
+    alignItems: 'center',
+  },
+  illustrationTablet: {
+    width: 400,
+    height: 350,
+  },
+  textWrapperTablet: {
+    flex: 1.2,
+    marginBottom: 0,
+  },
+  mainHeadingTablet: {
+    fontSize: 42,
+    lineHeight: 56,
+    textAlign: 'right',
+  },
+  subHeadingTablet: {
+    fontSize: 20,
+    lineHeight: 32,
+    textAlign: 'right',
+    paddingHorizontal: 0,
+  },
+  actionsRowTablet: {
+    justifyContent: 'flex-end',
+    width: '100%',
   },
 });

@@ -1,6 +1,7 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import storage from '@/utils/storage';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -19,7 +20,8 @@ import {
 // @ts-ignore
 import { BarcodeScanningResult, CameraView, useCameraPermissions } from 'expo-camera';
 
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import baseUrl from '@/services/api';
 
 // ==================== Interfaces ====================
@@ -44,6 +46,45 @@ interface Package {
   is_activated?: boolean;
 }
 
+interface ActivationCode {
+  id: number;
+  code: string;
+  package_id: number;
+  package_name: string;
+  max_uses: number;
+  uses: number;
+  expires_at: string | null;
+  created_at: string;
+  is_used: boolean;
+  is_expired: boolean;
+}
+
+interface Student {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  avatar: string | null;
+  grade_name: string;
+  activated_at: string;
+  activation_code: string;
+  is_active: boolean;
+}
+
+interface StudentsResponse {
+  package_id: number;
+  package_name: string;
+  total: number;
+  students: Student[];
+}
+
+interface ActivationCodesResponse {
+  package_id: number;
+  package_name: string;
+  total: number;
+  activation_codes: ActivationCode[];
+}
+
 interface PackageResponse {
   package: Package;
 }
@@ -55,6 +96,8 @@ export const options = {
 
 export default function PackageDetailsScreen() {
   const router = useRouter();
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme as 'light' | 'dark'];
   const { id } = useLocalSearchParams<{ id?: string }>();
   const packageId = useMemo(() => {
     if (!id) return null;
@@ -65,33 +108,71 @@ export default function PackageDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  
+
   // Activation modal states
   const [activationModalVisible, setActivationModalVisible] = useState(false);
   const [activationMethod, setActivationMethod] = useState<'code' | 'qr' | null>(null);
   const [activationCode, setActivationCode] = useState('');
   const [activating, setActivating] = useState(false);
-  
+
   // QR Scanner states
   const [qrScannerVisible, setQrScannerVisible] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [isScanning, setIsScanning] = useState(false);
   const [hasScanned, setHasScanned] = useState(false);
-  
+
   // Success modal state
   const [successModalVisible, setSuccessModalVisible] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>('');
   const [activatedPackageName, setActivatedPackageName] = useState<string>('');
-  
+
   // Collapsible section states
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [sizeExpanded, setSizeExpanded] = useState(false);
   const [descriptionAnimation] = useState(new Animated.Value(0));
   const [sizeAnimation] = useState(new Animated.Value(0));
 
+  // Control Panel States
+  const [controlPanelVisible, setControlPanelVisible] = useState(false);
+  const [currentTab, setCurrentTab] = useState<'students' | 'codes'>('codes');
+  const [activationCodes, setActivationCodes] = useState<ActivationCode[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [studentsTotal, setStudentsTotal] = useState(0);
+  const [isFetchingCodes, setIsFetchingCodes] = useState(false);
+  const [isFetchingStudents, setIsFetchingStudents] = useState(false);
+  const [isCreatingCodes, setIsCreatingCodes] = useState(false);
+  const [codesCount, setCodesCount] = useState('1');
+  const [codesExpiration, setCodesExpiration] = useState('');
+
+  // Admin / Add Subject States
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [createSubjectModalVisible, setCreateSubjectModalVisible] = useState(false);
+  const [subjectActionLoading, setSubjectActionLoading] = useState(false);
+  const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
+  const [subjectFormData, setSubjectFormData] = useState({
+    name: '',
+    image: null as ImagePicker.ImagePickerAsset | null,
+    imagePreview: '',
+  });
+
+  useEffect(() => {
+    const checkRole = async () => {
+      try {
+        const userStr = await storage.getItem('user');
+        if (userStr) {
+          const user = JSON.parse(userStr);
+          setIsAdmin(user.role === 'admin');
+        }
+      } catch (e) {
+        console.log('Error checking role', e);
+      }
+    };
+    checkRole();
+  }, []);
+
   const fetchPackageDetails = useCallback(async (showSpinner = true) => {
     if (!packageId) return;
-    
+
     try {
       if (showSpinner) {
         setLoading(true);
@@ -302,21 +383,210 @@ export default function PackageDetailsScreen() {
     };
   };
 
+  // --- Add Subject Logic ---
+  const handleSubjectImagePick = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('تنبيه', 'يجب السماح بالوصول للصور');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setSubjectFormData({
+          ...subjectFormData,
+          image: result.assets[0],
+          imagePreview: result.assets[0].uri,
+        });
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+    }
+  };
+
+  const handleSaveSubject = async () => {
+    if (!subjectFormData.name.trim() || !packageId) {
+      Alert.alert('تنبيه', 'يرجى إدخال اسم المادة');
+      return;
+    }
+
+    try {
+      setSubjectActionLoading(true);
+      const token = await storage.getItem('token');
+      const formData = new FormData();
+      formData.append('name', subjectFormData.name);
+
+      if (subjectFormData.image) {
+        // @ts-ignore
+        formData.append('image', {
+          uri: subjectFormData.image.uri,
+          type: subjectFormData.image.mimeType || 'image/jpeg',
+          name: subjectFormData.image.fileName || 'subject-image.jpg',
+        });
+      }
+
+      if (selectedSubject) {
+        // Update existing subject
+        await baseUrl.put(`/api/package-subjects/${selectedSubject.id}`, formData, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'multipart/form-data',
+          },
+        });
+        Alert.alert(' نجاح', 'تم تعديل المادة بنجاح');
+      } else {
+        // Create new subject
+        await baseUrl.post(`/api/package-subjects/package/${packageId}`, formData, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'multipart/form-data',
+          },
+        });
+        Alert.alert('نجاح', 'تم إنشاء المادة بنجاح');
+      }
+
+      setCreateSubjectModalVisible(false);
+      setSubjectFormData({ name: '', image: null, imagePreview: '' });
+      setSelectedSubject(null);
+      fetchPackageDetails(false);
+    } catch (error: any) {
+      console.error('Error saving subject:', error);
+      Alert.alert('خطأ', error.response?.data?.message || 'فشل حفظ المادة');
+    } finally {
+      setSubjectActionLoading(false);
+    }
+  };
+
+  const openCreateSubjectModal = () => {
+    setSelectedSubject(null);
+    setSubjectFormData({ name: '', image: null, imagePreview: '' });
+    setCreateSubjectModalVisible(true);
+  };
+
+  const openEditSubjectModal = (subject: Subject) => {
+    setSelectedSubject(subject);
+    setSubjectFormData({
+      name: subject.name,
+      image: null,
+      imagePreview: subject.image ? (subject.image.startsWith('http') ? subject.image : `${baseUrl.defaults.baseURL}${subject.image}`) : '',
+    });
+    setCreateSubjectModalVisible(true);
+  };
+
+  const fetchActivationCodes = async () => {
+    if (!packageId) return;
+    try {
+      setIsFetchingCodes(true);
+      const token = await storage.getItem('token');
+      const response = await baseUrl.get<ActivationCodesResponse>(
+        `/api/packages/${packageId}/activation-codes`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setActivationCodes(response.data.activation_codes || []);
+    } catch (error) {
+      console.error('Error fetching codes:', error);
+      Alert.alert('خطأ', 'فشل تحميل أكواد التفعيل');
+    } finally {
+      setIsFetchingCodes(false);
+    }
+  };
+
+  const fetchPackageStudents = async () => {
+    if (!packageId) return;
+    try {
+      setIsFetchingStudents(true);
+      const token = await storage.getItem('token');
+      const response = await baseUrl.get<StudentsResponse>(
+        `/api/packages/${packageId}/students`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setStudents(response.data.students || []);
+      setStudentsTotal(response.data.total || 0);
+    } catch (error) {
+      console.error('Error fetching students:', error);
+      Alert.alert('خطأ', 'فشل تحميل قائمة الطلاب');
+    } finally {
+      setIsFetchingStudents(false);
+    }
+  };
+
+  const generateActivationCodes = async () => {
+    if (!packageId) return;
+    const count = parseInt(codesCount);
+    if (isNaN(count) || count < 1 || count > 100) {
+      Alert.alert('خطأ', 'الرجاء إدخال عدد صحيح بين 1 و 100');
+      return;
+    }
+
+    try {
+      setIsCreatingCodes(true);
+      const token = await storage.getItem('token');
+      await baseUrl.post(
+        `/api/packages/${packageId}/activation-codes`,
+        {
+          count: count,
+          expires_at: codesExpiration ? codesExpiration : undefined // Handle strict date format if needed, simplistic for now
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      Alert.alert('نجاح', `تم إنشاء ${count} كود تفعيل بنجاح`);
+      setCodesCount('1');
+      fetchActivationCodes();
+    } catch (error: any) {
+      console.error('Error creating codes:', error);
+      Alert.alert('خطأ', error.response?.data?.message || 'فشل إنشاء الأكواد');
+    } finally {
+      setIsCreatingCodes(false);
+    }
+  };
+
+  const handleDeleteSubject = (subject: Subject) => {
+    Alert.alert(
+      'حذف المادة',
+      `هل أنت متأكد من حذف ${subject.name}؟`,
+      [
+        { text: 'إلغاء', style: 'cancel' },
+        {
+          text: 'حذف',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const token = await storage.getItem('token');
+              await baseUrl.delete(`/api/package-subjects/${subject.id}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              Alert.alert('نجاح', 'تم حذف المادة بنجاح');
+              fetchPackageDetails(false);
+            } catch (error: any) {
+              Alert.alert('خطأ', error.response?.data?.message || 'فشل حذف المادة');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   if (loading) {
     return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#1E88E5" />
-        <Text style={styles.loadingText}>جاري تحميل تفاصيل الباقة...</Text>
+      <View style={[styles.centerContainer, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={[styles.loadingText, { color: colors.secondary }]}>جاري تحميل تفاصيل الباقة...</Text>
       </View>
     );
   }
 
   if (error) {
     return (
-      <View style={styles.centerContainer}>
-        <MaterialIcons name="error-outline" size={64} color="#EF4444" />
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={() => fetchPackageDetails()}>
+      <View style={[styles.centerContainer, { backgroundColor: colors.background }]}>
+        <MaterialIcons name="error-outline" size={64} color={colors.error} />
+        <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+        <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => fetchPackageDetails()}>
           <Text style={styles.retryButtonText}>إعادة المحاولة</Text>
         </TouchableOpacity>
       </View>
@@ -325,10 +595,10 @@ export default function PackageDetailsScreen() {
 
   if (!packageData) {
     return (
-      <View style={styles.centerContainer}>
-        <MaterialIcons name="inventory-2" size={64} color="#9CA3AF" />
-        <Text style={styles.errorText}>الباقة غير موجودة</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={() => router.back()}>
+      <View style={[styles.centerContainer, { backgroundColor: colors.background }]}>
+        <MaterialIcons name="inventory-2" size={64} color={colors.secondary} />
+        <Text style={[styles.errorText, { color: colors.error }]}>الباقة غير موجودة</Text>
+        <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => router.back()}>
           <Text style={styles.retryButtonText}>رجوع</Text>
         </TouchableOpacity>
       </View>
@@ -336,33 +606,34 @@ export default function PackageDetailsScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
-     
-    
+
+
 
         {/* Package Info Card */}
-       
+
 
         {/* Description Section - Collapsible */}
-        <View style={styles.collapsibleCard}>
+        {/* Description Section - Collapsible */}
+        <View style={[styles.collapsibleCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
           <TouchableOpacity
             style={[
               styles.collapsibleHeader,
-              descriptionExpanded && { borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+              descriptionExpanded && { borderBottomWidth: 1, borderBottomColor: colors.cardBorder },
             ]}
             onPress={toggleDescription}
             activeOpacity={0.7}
           >
             <View style={styles.collapsibleHeaderLeft}>
-              <View style={styles.collapsibleIconContainer}>
-                <MaterialIcons name="description" size={22} color="#1E88E5" />
+              <View style={[styles.collapsibleIconContainer, { backgroundColor: colors.primary + '15' }]}>
+                <MaterialIcons name="description" size={22} color={colors.primary} />
               </View>
-              <Text style={styles.collapsibleTitle}>الوصف</Text>
+              <Text style={[styles.collapsibleTitle, { color: colors.text }]}>الوصف</Text>
             </View>
             <Animated.View
               style={{
@@ -376,10 +647,10 @@ export default function PackageDetailsScreen() {
                 ],
               }}
             >
-              <MaterialIcons name="expand-more" size={24} color="#64748B" />
+              <MaterialIcons name="expand-more" size={24} color={colors.secondary} />
             </Animated.View>
           </TouchableOpacity>
-          
+
           <Animated.View
             style={{
               maxHeight: descriptionAnimation.interpolate({
@@ -391,7 +662,7 @@ export default function PackageDetailsScreen() {
             }}
           >
             <View style={styles.collapsibleContent}>
-              <Text style={styles.descriptionText}>
+              <Text style={[styles.descriptionText, { color: colors.secondary }]}>
                 {packageData.name} هي باقة تعليمية شاملة تحتوي على {packageData.subjects?.length || 0} مادة دراسية
                 لطلاب {packageData.grade_name}. تم تصميم هذه الباقة بعناية لتوفير محتوى تعليمي عالي الجودة
                 يساعد الطلاب على تحقيق أفضل النتائج في دراستهم. تشمل الباقة شرحاً مفصلاً لكل مادة
@@ -401,104 +672,80 @@ export default function PackageDetailsScreen() {
           </Animated.View>
         </View>
 
-        {/* Size Section - Collapsible */}
-        <View style={styles.collapsibleCard}>
-          <TouchableOpacity
-            style={[
-              styles.collapsibleHeader,
-              sizeExpanded && { borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-            ]}
-            onPress={toggleSize}
-            activeOpacity={0.7}
-          >
-            <View style={styles.collapsibleHeaderLeft}>
-              <View style={styles.collapsibleIconContainer}>
-                <MaterialIcons name="info" size={22} color="#10B981" />
-              </View>
-              <Text style={styles.collapsibleTitle}>معلومات الحجم</Text>
-            </View>
-            <Animated.View
-              style={{
-                transform: [
-                  {
-                    rotate: sizeAnimation.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['0deg', '180deg'],
-                    }),
-                  },
-                ],
-              }}
-            >
-              <MaterialIcons name="expand-more" size={24} color="#64748B" />
-            </Animated.View>
-          </TouchableOpacity>
-          
-          <Animated.View
-            style={{
-              maxHeight: sizeAnimation.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, 300],
-              }),
-              opacity: sizeAnimation,
-              overflow: 'hidden',
-            }}
-          >
-            <View style={styles.collapsibleContent}>
-              <View style={styles.sizeInfoContainer}>
-                <View style={styles.sizeInfoItem}>
-                  <MaterialIcons name="menu-book" size={20} color="#1E88E5" />
-                  <Text style={styles.sizeInfoLabel}>عدد المواد</Text>
-                  <Text style={styles.sizeInfoValue}>{getPackageSize().subjects} مادة</Text>
-                </View>
-                
-                <View style={styles.sizeInfoItem}>
-                  <MaterialIcons name="schedule" size={20} color="#F59E0B" />
-                  <Text style={styles.sizeInfoLabel}>الساعات المقدرة</Text>
-                  <Text style={styles.sizeInfoValue}>{getPackageSize().estimatedHours} ساعة</Text>
-                </View>
-                
-                <View style={styles.sizeInfoItem}>
-                  <MaterialIcons name="video-library" size={20} color="#8B5CF6" />
-                  <Text style={styles.sizeInfoLabel}>المحتوى</Text>
-                  <Text style={styles.sizeInfoValue}>فيديو + تمارين</Text>
-                </View>
-              </View>
-            </View>
-          </Animated.View>
-        </View>
+
 
         {/* Subjects Section */}
         {packageData.subjects && packageData.subjects.length > 0 && (
           <View style={styles.subjectsSection}>
             <View style={styles.sectionHeader}>
-              <MaterialIcons name="menu-book" size={24} color="#1E88E5" />
-              <Text style={styles.sectionTitle}>المواد المتضمنة</Text>
-              <View style={styles.subjectsCountBadge}>
-                <Text style={styles.subjectsCountText}>{packageData.subjects.length}</Text>
-              </View>
+
+              {isAdmin && (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.addSubjectButton, { backgroundColor: colors.primary }]}
+                    onPress={() => {
+                      setControlPanelVisible(true);
+                      fetchActivationCodes();
+                    }}
+                  >
+                    <Text style={styles.addSubjectButtonText}> لوحة التحكم </Text>
+                    <MaterialIcons name="dashboard" size={20} color="white" />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.addSubjectButton, { backgroundColor: colors.primary }]}
+                    onPress={openCreateSubjectModal}
+                  >
+                    <MaterialIcons name="add" size={20} color="white" />
+                    <Text style={styles.addSubjectButtonText}>إضافة مادة</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
             <View style={styles.subjectsGrid}>
               {packageData.subjects.map((subject) => (
                 <TouchableOpacity
                   key={subject.id}
-                  style={styles.subjectCard}
+                  style={[styles.subjectCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
                   activeOpacity={0.8}
                   onPress={() => {
                     router.push(`/package/subject/${subject.id}` as never);
                   }}
                 >
                   {subject.image ? (
-                    <Image source={{ uri: subject.image }} style={styles.subjectImage} contentFit="cover" />
+                    <Image source={{ uri: subject.image }} style={[styles.subjectImage, { backgroundColor: colors.surfaceVariant }]} contentFit="cover" />
                   ) : (
-                    <View style={styles.subjectImagePlaceholder}>
-                      <MaterialIcons name="book" size={32} color="#1E88E5" />
+                    <View style={[styles.subjectImagePlaceholder, { backgroundColor: colors.surfaceVariant }]}>
+                      <MaterialIcons name="book" size={32} color={colors.primary} />
                     </View>
                   )}
                   <View style={styles.subjectCardOverlay}>
-                    <MaterialIcons name="arrow-forward" size={24} color="#FFFFFF" />
+                    {isAdmin ? (
+                      <View style={styles.adminSubjectActions}>
+                        <TouchableOpacity
+                          style={[styles.adminActionBtn, { backgroundColor: colors.primary }]}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            openEditSubjectModal(subject);
+                          }}
+                        >
+                          <MaterialIcons name="edit" size={20} color="white" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.adminActionBtn, { backgroundColor: colors.error }]}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            handleDeleteSubject(subject);
+                          }}
+                        >
+                          <MaterialIcons name="delete" size={20} color="white" />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <MaterialIcons name="arrow-forward" size={24} color="#FFFFFF" />
+                    )}
                   </View>
-                  <Text style={styles.subjectName} numberOfLines={2}>
+                  <Text style={[styles.subjectName, { backgroundColor: colors.cardBackground, color: colors.text }]} numberOfLines={2}>
                     {subject.name}
                   </Text>
                 </TouchableOpacity>
@@ -508,7 +755,7 @@ export default function PackageDetailsScreen() {
         )}
 
         {/* Action Button */}
-      
+
       </ScrollView>
 
       {/* Activation Modal - نفس الـ modal من packages.tsx */}
@@ -680,6 +927,64 @@ export default function PackageDetailsScreen() {
         </TouchableOpacity>
       </Modal>
 
+      {/* Create Subject Modal */}
+      <Modal
+        visible={createSubjectModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreateSubjectModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, styles.createSubjectModalContent, { backgroundColor: colors.cardBackground }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.cardBorder }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>{selectedSubject ? 'تعديل المادة' : 'إضافة مادة جديدة'}</Text>
+              <TouchableOpacity onPress={() => setCreateSubjectModalVisible(false)} style={[styles.modalCloseButton, { backgroundColor: colors.surfaceVariant }]}>
+                <MaterialIcons name="close" size={24} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalBody}>
+              <TouchableOpacity onPress={handleSubjectImagePick} style={[styles.imagePicker, { marginBottom: 20, backgroundColor: colors.surfaceVariant, borderColor: colors.cardBorder }]}>
+                {subjectFormData.imagePreview ? (
+                  <Image source={{ uri: subjectFormData.imagePreview }} style={styles.pickedImage} contentFit="cover" />
+                ) : (
+                  <View style={styles.imagePlaceholder}>
+                    <View style={[styles.iconCircle, { backgroundColor: colors.primary + '15' }]}>
+                      <MaterialIcons name="add-photo-alternate" size={32} color={colors.primary} />
+                    </View>
+                    <Text style={[styles.imagePlaceholderText, { color: colors.secondary }]}>{selectedSubject ? 'تغيير صورة المادة' : 'صورة المادة (اختياري)'}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              <View style={styles.formGroup}>
+                <Text style={[styles.label, { color: colors.text }]}>اسم المادة <Text style={{ color: colors.error }}>*</Text></Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.cardBorder, color: colors.text }]}
+                  placeholder="مثال: الرياضيات المتقدمة"
+                  placeholderTextColor={colors.secondary + '80'}
+                  value={subjectFormData.name}
+                  onChangeText={t => setSubjectFormData({ ...subjectFormData, name: t })}
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.activateButton, { marginTop: 10, backgroundColor: colors.primary }]}
+                onPress={handleSaveSubject}
+                disabled={subjectActionLoading}
+              >
+                {subjectActionLoading ? <ActivityIndicator color="white" /> : (
+                  <>
+                    <Text style={styles.activateButtonText}>{selectedSubject ? 'حفظ التعديلات' : 'إنشاء المادة'}</Text>
+                    <MaterialIcons name={selectedSubject ? 'save' : 'check'} size={24} color="white" />
+                  </>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* QR Scanner Modal */}
       <Modal
         visible={qrScannerVisible}
@@ -736,6 +1041,172 @@ export default function PackageDetailsScreen() {
         </View>
       </Modal>
 
+      {/* Control Panel Modal */}
+      <Modal
+        visible={controlPanelVisible}
+        animationType="slide"
+        transparent={false}
+        onRequestClose={() => setControlPanelVisible(false)}
+      >
+        <View style={[styles.controlPanelContainer, { backgroundColor: colors.background }]}>
+          <View style={[styles.controlPanelHeader, { borderBottomColor: colors.cardBorder }]}>
+            <TouchableOpacity onPress={() => setControlPanelVisible(false)} style={styles.controlPanelCloseBtn}>
+              <MaterialIcons name="close" size={24} color={colors.text} />
+            </TouchableOpacity>
+            <Text style={[styles.controlPanelTitle, { color: colors.text }]}>لوحة التحكم</Text>
+          </View>
+
+          <View style={styles.controlPanelTabs}>
+            <TouchableOpacity
+              style={[
+                styles.controlPanelTab,
+                currentTab === 'codes' && { backgroundColor: colors.primary, borderColor: colors.primary },
+                { borderColor: colors.cardBorder }
+              ]}
+              onPress={() => {
+                setCurrentTab('codes');
+                fetchActivationCodes();
+              }}
+            >
+              <Text style={[styles.controlPanelTabText, currentTab === 'codes' ? { color: 'white' } : { color: colors.text }]}>أكواد التفعيل</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.controlPanelTab,
+                currentTab === 'students' && { backgroundColor: colors.primary, borderColor: colors.primary },
+                { borderColor: colors.cardBorder }
+              ]}
+              onPress={() => {
+                setCurrentTab('students');
+                fetchPackageStudents();
+              }}
+            >
+              <Text style={[styles.controlPanelTabText, currentTab === 'students' ? { color: 'white' } : { color: colors.text }]}>الطلاب المشتركين</Text>
+            </TouchableOpacity>
+          </View>
+
+          {currentTab === 'codes' && (
+            <View style={styles.controlPanelContent}>
+              <View style={[styles.generateCodesCard, { backgroundColor: colors.surfaceVariant, borderColor: colors.cardBorder }]}>
+                <Text style={[styles.generateCodesTitle, { color: colors.text }]}>إنشاء أكواد جديدة</Text>
+                <View style={styles.generateCodesRow}>
+                  <TextInput
+                    style={[styles.generateCodesInput, { backgroundColor: colors.inputBackground, color: colors.text, borderColor: colors.inputBorder }]}
+                    placeholder="العدد"
+                    placeholderTextColor={colors.secondary}
+                    keyboardType="number-pad"
+                    value={codesCount}
+                    onChangeText={setCodesCount}
+                  />
+                  <TouchableOpacity
+                    style={[styles.generateCodesBtn, { backgroundColor: colors.primary }]}
+                    onPress={generateActivationCodes}
+                    disabled={isCreatingCodes}
+                  >
+                    {isCreatingCodes ? (
+                      <ActivityIndicator size="small" color="white" />
+                    ) : (
+                      <Text style={styles.generateCodesBtnText}>إنشاء</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <ScrollView style={styles.codesList} contentContainerStyle={{ paddingBottom: 20 }}>
+                {isFetchingCodes ? (
+                  <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+                ) : activationCodes.length === 0 ? (
+                  <Text style={[styles.noCodesText, { color: colors.secondary }]}>لا توجد أكواد تفعيل</Text>
+                ) : (
+                  activationCodes.map((codeItem) => (
+                    <View key={codeItem.id} style={[styles.codeItemCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+                      <View style={styles.codeItemHeader}>
+                        <Text style={[styles.codeText, { color: colors.primary }]}>{codeItem.code}</Text>
+                        <View style={[
+                          styles.codeStatusBadge,
+                          codeItem.is_used ? { backgroundColor: '#FEE2E2' } : { backgroundColor: '#D1FAE5' }
+                        ]}>
+                          <Text style={[
+                            styles.codeStatusText,
+                            codeItem.is_used ? { color: '#EF4444' } : { color: '#10B981' }
+                          ]}>
+                            {codeItem.is_used ? 'مستخدم' : 'متاح'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.codeItemDetails}>
+                        <Text style={[styles.codeDetailText, { color: colors.secondary }]}>
+                          تاريخ إنشاء: {new Date(codeItem.created_at).toLocaleDateString('ar-EG')}
+                        </Text>
+                        {codeItem.expires_at && (
+                          <Text style={[styles.codeDetailText, { color: colors.secondary }]}>
+                            انتهاء: {new Date(codeItem.expires_at).toLocaleDateString('ar-EG')}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          )}
+
+          {currentTab === 'students' && (
+            <View style={styles.controlPanelContent}>
+              <View style={[styles.statsCard, { backgroundColor: colors.surfaceVariant, borderColor: colors.cardBorder }]}>
+                <Text style={[styles.statsTitle, { color: colors.text }]}>إجمالي الطلاب: {studentsTotal}</Text>
+              </View>
+
+              <ScrollView style={styles.codesList} contentContainerStyle={{ paddingBottom: 20 }}>
+                {isFetchingStudents ? (
+                  <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+                ) : students.length === 0 ? (
+                  <Text style={[styles.noCodesText, { color: colors.secondary }]}>لا يوجد طلاب مشتركين بعد</Text>
+                ) : (
+                  students.map((student) => (
+                    <View key={student.id} style={[styles.studentCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+                      <View style={styles.studentHeader}>
+                        {student.avatar ? (
+                          <Image source={{ uri: student.avatar }} style={styles.studentAvatar} />
+                        ) : (
+                          <View style={[styles.studentAvatarPlaceholder, { backgroundColor: colors.primary }]}>
+                            <Text style={styles.studentInitials}>{student.name.charAt(0)}</Text>
+                          </View>
+                        )}
+                        <View style={styles.studentInfo}>
+                          <Text style={[styles.studentName, { color: colors.text }]}>{student.name}</Text>
+                          <Text style={[styles.studentDetail, { color: colors.secondary }]}>{student.email}</Text>
+                          <Text style={[styles.studentDetail, { color: colors.secondary }]}>{student.phone}</Text>
+                        </View>
+                        <View style={[
+                          styles.statusBadge,
+                          student.is_active ? { backgroundColor: '#D1FAE5' } : { backgroundColor: '#FEE2E2' }
+                        ]}>
+                          <Text style={[
+                            styles.statusText,
+                            student.is_active ? { color: '#10B981' } : { color: '#EF4444' }
+                          ]}>
+                            {student.is_active ? 'نشط' : 'غير نشط'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={[styles.studentFooter, { borderTopColor: colors.cardBorder }]}>
+                        <Text style={[styles.footerText, { color: colors.secondary }]}>
+                          كود التفعيل: <Text style={{ fontWeight: 'bold', color: colors.primary }}>{student.activation_code}</Text>
+                        </Text>
+                        <Text style={[styles.footerText, { color: colors.secondary }]}>
+                          تاريخ التفعيل: {new Date(student.activated_at).toLocaleDateString('ar-EG')}
+                        </Text>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
+
       {/* Success Modal */}
       <Modal
         visible={successModalVisible}
@@ -753,11 +1224,11 @@ export default function PackageDetailsScreen() {
                 <MaterialIcons name="check" size={32} color="#FFFFFF" />
               </View>
             </View>
-            
+
             <Text style={styles.successTitle}>تم التفعيل بنجاح!</Text>
-            
+
             <Text style={styles.successMessage}>{successMessage}</Text>
-            
+
             <TouchableOpacity
               style={styles.successButton}
               onPress={() => {
@@ -972,11 +1443,15 @@ const styles = StyleSheet.create({
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 16,
+  },
+  sectionHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
   sectionTitle: {
-    flex: 1,
     fontSize: 20,
     fontWeight: 'bold',
     color: '#1E293B',
@@ -995,6 +1470,20 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#1E88E5',
     fontFamily: Fonts?.arabicBold || undefined,
+  },
+  addSubjectButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E88E5',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    gap: 6,
+  },
+  addSubjectButtonText: {
+    color: 'white',
+    fontFamily: Fonts?.arabicBold,
+    fontSize: 12,
   },
   subjectsGrid: {
     flexDirection: 'row',
@@ -1029,14 +1518,238 @@ const styles = StyleSheet.create({
   },
   subjectCardOverlay: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(30, 136, 229, 0.8)',
+    top: 8,
+    left: 8,
+    right: 8,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'flex-start',
+    zIndex: 10,
+  },
+  adminSubjectActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  adminActionBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    opacity: 0,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  controlPanelButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  controlPanelContainer: {
+    flex: 1,
+    paddingTop: 50,
+  },
+  controlPanelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    borderBottomWidth: 1,
+    gap: 12,
+  },
+  controlPanelCloseBtn: {
+    padding: 8,
+  },
+  controlPanelTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  controlPanelTabs: {
+    flexDirection: 'row',
+    padding: 20,
+    gap: 12,
+  },
+  controlPanelTab: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  controlPanelTabText: {
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: Fonts?.arabicSemiBold || undefined,
+  },
+  controlPanelContent: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+  generateCodesCard: {
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 20,
+  },
+  generateCodesTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 12,
+    textAlign: 'right',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  generateCodesRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  generateCodesInput: {
+    flex: 1,
+    height: 48,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    textAlign: 'center',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  generateCodesBtn: {
+    width: 80,
+    height: 48,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  generateCodesBtnText: {
+    color: 'white',
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  codesList: {
+    flex: 1,
+  },
+  noCodesText: {
+    textAlign: 'center',
+    marginTop: 40,
+    fontSize: 16,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  codeItemCard: {
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  codeItemHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  codeText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  codeStatusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  codeStatusText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  codeItemDetails: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  codeDetailText: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  // Student List Styles
+  statsCard: {
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 20,
+    alignItems: 'center',
+  },
+  statsTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  studentCard: {
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  studentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 12,
+  },
+  studentAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+  },
+  studentAvatarPlaceholder: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  studentInitials: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  studentInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  studentName: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'right',
+  },
+  studentDetail: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic || undefined,
+    textAlign: 'right',
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    fontFamily: Fonts?.arabicBold || undefined,
+  },
+  studentFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    alignItems: 'center',
+  },
+  footerText: {
+    fontSize: 12,
+    fontFamily: Fonts?.arabic || undefined,
   },
   subjectName: {
     padding: 14,
@@ -1563,7 +2276,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#F1F5F9',
-    marginTop:12
+    marginTop: 12
   },
   collapsibleHeader: {
     flexDirection: 'row',
@@ -1571,7 +2284,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: 18,
     paddingVertical: 16,
-    
+
   },
   collapsibleHeaderLeft: {
     flexDirection: 'row',
@@ -1629,5 +2342,71 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#1E293B',
     fontFamily: Fonts?.arabicBold || undefined,
+  },
+  // Create Subject Modal Styles
+  createSubjectModalContent: {
+    maxHeight: '85%',
+  },
+  modalBody: {
+    padding: 24,
+  },
+  imagePicker: {
+    width: '100%',
+    height: 200,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#E2E8F0',
+    borderStyle: 'dashed',
+    overflow: 'hidden',
+    marginBottom: 24,
+  },
+  pickedImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 14,
+  },
+  imagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+  },
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#E3F2FD',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  imagePlaceholderText: {
+    fontSize: 14,
+    color: '#64748B',
+    fontFamily: Fonts?.arabic || undefined,
+  },
+  formGroup: {
+    marginBottom: 24,
+    gap: 8,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#1E293B',
+    fontFamily: Fonts?.arabicBold || undefined,
+    textAlign: 'right',
+  },
+  input: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 16,
+    color: '#1E293B',
+    textAlign: 'right',
+    fontFamily: Fonts?.arabic || undefined,
   },
 });

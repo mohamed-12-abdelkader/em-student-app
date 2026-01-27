@@ -49,13 +49,14 @@ type TeacherGroup = {
 
 type TeacherSubject = {
     id: number;
+    package_id: number;
     name: string;
     image?: string | null;
+    created_at?: string;
     package_name?: string | null;
-    grade_name?: string | null;
     grade_id?: number | null;
-    groups_count?: number | null;
-    groups?: TeacherGroup[] | null;
+    grade_name?: string | null;
+    package_image?: string | null;
 };
 
 type TeacherGrade = {
@@ -128,7 +129,9 @@ export default function TeacherHomeScreen() {
     const isMountedRef = useRef(true);
 
     const totalGroups = useMemo(() => {
-        return subjects.reduce((sum, s) => sum + (Number(s.groups_count) || (s.groups?.length ?? 0)), 0);
+        // totalGroups calc might be irrelevant now as we don't have groups in subjects
+        // return subjects.reduce((sum, s) => sum + (Number(s.groups_count) || (s.groups?.length ?? 0)), 0);
+        return 0;
     }, [subjects]);
 
     const filteredCourses = useMemo(() => {
@@ -169,7 +172,7 @@ export default function TeacherHomeScreen() {
     }, []);
 
     const fetchSubjects = useCallback(async () => {
-        const res = await baseUrl.get<{ subjects?: TeacherSubject[] }>('/api/teacher/package-subjects/groups');
+        const res = await baseUrl.get<{ subjects?: TeacherSubject[] }>('/api/teacher/package-subjects');
         const list = Array.isArray(res.data?.subjects) ? res.data.subjects : [];
         if (isMountedRef.current) setSubjects(list);
     }, []);
@@ -533,46 +536,44 @@ export default function TeacherHomeScreen() {
                         ) : (
                             <View style={styles.cardsColumn}>
                                 {subjects.slice(0, 6).map((s) => (
-                                    <View key={s.id} style={[styles.subjectCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+                                    <TouchableOpacity
+                                        key={s.id}
+                                        activeOpacity={0.9}
+                                        style={[styles.subjectCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
+                                        onPress={() => router.push(`/package/subject/${s.id}` as any)}
+                                    >
                                         <View style={styles.subjectTop}>
-                                            <View style={{ flex: 1 }}>
+                                            <View style={[styles.subjectImageWrap, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#F1F5F9' }]}>
+                                                {s.image || s.package_image ? (
+                                                    <Image source={{ uri: s.image || s.package_image }} style={styles.subjectImage} contentFit="cover" />
+                                                ) : (
+                                                    <MaterialIcons name="auto-stories" size={24} color={colors.primary} />
+                                                )}
+                                            </View>
+
+                                            <View style={{ flex: 1, gap: 4 }}>
                                                 <Text style={[styles.subjectName, { color: colors.text }]} numberOfLines={2}>
                                                     {s.name}
                                                 </Text>
-                                                <Text style={[styles.subjectMeta, { color: colors.secondary }]} numberOfLines={1}>
-                                                    {s.package_name || '—'} • {s.grade_name || s.grade_id || '—'}
-                                                </Text>
-                                            </View>
-                                            <View style={[styles.pill, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#EEF2FF' }]}>
-                                                <Text style={[styles.pillText, { color: colors.primary }]}>
-                                                    {(Number(s.groups_count) || s.groups?.length || 0) + ' مجموعة'}
-                                                </Text>
-                                            </View>
-                                        </View>
 
-                                        {Array.isArray(s.groups) && s.groups.length > 0 ? (
-                                            <View style={styles.groupsPreview}>
-                                                {s.groups.slice(0, 2).map((g) => (
-                                                    <View key={g.id} style={[styles.groupRow, { borderColor: colors.cardBorder }]}>
-                                                        <View style={[styles.groupIcon, { backgroundColor: colorScheme === 'dark' ? colors.surfaceVariant : '#E0F2FE' }]}>
-                                                            <MaterialIcons name="groups" size={16} color={colors.primary} />
-                                                        </View>
-                                                        <View style={{ flex: 1 }}>
-                                                            <Text style={[styles.groupName, { color: colors.text }]} numberOfLines={1}>
-                                                                {g.name}
-                                                            </Text>
-                                                            <Text style={[styles.groupMeta, { color: colors.secondary }]} numberOfLines={1}>
-                                                                {(g.schedule_days?.length ? `${formatDays(g.schedule_days)} • ` : '') + (g.schedule_time || '')}
-                                                            </Text>
-                                                        </View>
-                                                    </View>
-                                                ))}
-                                                {s.groups.length > 2 ? (
-                                                    <Text style={[styles.moreText, { color: colors.primary }]}>+{s.groups.length - 2} مجموعة أخرى</Text>
-                                                ) : null}
+                                                <View style={styles.subjectMetaRow}>
+                                                    <MaterialIcons name="inventory-2" size={12} color={colors.secondary} />
+                                                    <Text style={[styles.subjectMeta, { color: colors.secondary }]} numberOfLines={1}>
+                                                        {s.package_name || 'باقة غير محددة'}
+                                                    </Text>
+                                                </View>
+
+                                                <View style={styles.subjectMetaRow}>
+                                                    <MaterialIcons name="school" size={12} color={colors.secondary} />
+                                                    <Text style={[styles.subjectMeta, { color: colors.secondary }]} numberOfLines={1}>
+                                                        {s.grade_name || 'صف غير محدد'}
+                                                    </Text>
+                                                </View>
                                             </View>
-                                        ) : null}
-                                    </View>
+
+                                            <MaterialIcons name="arrow-back-ios" size={14} color={colors.secondary} style={{ transform: [{ rotate: '180deg' }] }} />
+                                        </View>
+                                    </TouchableOpacity>
                                 ))}
                             </View>
                         )}
@@ -867,7 +868,7 @@ export default function TeacherHomeScreen() {
                     </View>
                 </Modal>
             </SafeAreaView>
-        </LinearGradient>
+        </LinearGradient >
     );
 }
 
@@ -1130,7 +1131,25 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontFamily: Fonts?.arabic || undefined,
         textAlign: 'right',
-        marginTop: 6,
+        marginTop: 0,
+        flex: 1,
+    },
+    subjectImageWrap: {
+        width: 64,
+        height: 64,
+        borderRadius: 12,
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    subjectImage: {
+        width: '100%',
+        height: '100%'
+    },
+    subjectMetaRow: {
+        flexDirection: 'row-reverse',
+        alignItems: 'center',
+        gap: 6,
     },
     pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
     pillText: { fontSize: 11.5, fontFamily: Fonts?.arabicSemiBold || Fonts?.arabic || undefined },

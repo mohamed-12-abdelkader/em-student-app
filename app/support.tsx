@@ -1,21 +1,24 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-    Alert,
-    Animated,
-    Dimensions,
-    FlatList,
-    Image,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  Alert,
+  Animated,
+  Dimensions,
+  FlatList,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  UIManager,
+  View
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Socket } from 'socket.io-client';
@@ -24,19 +27,23 @@ import { Colors, Fonts } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { connectSocket } from '@/services/socket';
 import {
-    getChatMessages,
-    getFAQs,
-    getSupportChat,
-    sendMediaMessage,
-    sendTextMessage,
-    type FAQ,
-    type SupportChat,
-    type SupportMessage
+  getChatMessages,
+  getFAQs,
+  getSupportChat,
+  sendMediaMessage,
+  sendTextMessage,
+  type FAQ,
+  type SupportChat,
+  type SupportMessage
 } from '@/services/support-api';
 import storage from '@/utils/storage';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const isSmallScreen = SCREEN_WIDTH < 375;
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 // Typing Dots Animation Component
 const TypingDots = ({ colors }: { colors: any }) => {
@@ -275,17 +282,17 @@ export default function SupportChatScreen() {
           }
           if (receivedIdsRef.current.has(message.id)) return;
           receivedIdsRef.current.add(message.id);
-          
+
           // If this is a bot message, hide typing indicator
           if (message.is_auto_reply) {
             setBotTyping(false);
           }
-          
+
           // Add message directly (like admin support)
           setMessages((prev) => {
             const exists = prev.some((msg) => msg && msg.id === message.id);
             if (exists) return prev;
-            
+
             // Remove optimistic messages that match this real message
             const filtered = prev.filter((msg) => {
               if ((msg as any)._uniqueId && msg.text === message.text && msg.sender_role === message.sender_role) {
@@ -293,7 +300,7 @@ export default function SupportChatScreen() {
               }
               return true;
             });
-            
+
             // Add new message and sort
             const updated = [...filtered, message];
             return updated.sort(
@@ -314,17 +321,17 @@ export default function SupportChatScreen() {
           }
           if (receivedIdsRef.current.has(message.id)) return;
           receivedIdsRef.current.add(message.id);
-          
+
           // If this is a bot message, hide typing indicator
           if (message.is_auto_reply) {
             setBotTyping(false);
           }
-          
+
           // Add message directly (like admin support)
           setMessages((prev) => {
             const exists = prev.some((msg) => msg && msg.id === message.id);
             if (exists) return prev;
-            
+
             // Remove optimistic messages that match this real message
             const filtered = prev.filter((msg) => {
               if ((msg as any)._uniqueId && msg.text === message.text && msg.sender_role === message.sender_role) {
@@ -332,7 +339,7 @@ export default function SupportChatScreen() {
               }
               return true;
             });
-            
+
             // Add new message and sort
             const updated = [...filtered, message];
             return updated.sort(
@@ -353,12 +360,12 @@ export default function SupportChatScreen() {
           }
           if (receivedIdsRef.current.has(data.message.id)) return;
           receivedIdsRef.current.add(data.message.id);
-          
+
           // Add message directly (like admin support)
           setMessages((prev) => {
             const exists = prev.some((msg) => msg && msg.id === data.message.id);
             if (exists) return prev;
-            
+
             // Add new message and sort
             const updated = [...prev, data.message];
             return updated.sort(
@@ -442,12 +449,12 @@ export default function SupportChatScreen() {
             }
             if (receivedIdsRef.current.has(data.message.id)) return;
             receivedIdsRef.current.add(data.message.id);
-            
+
             // Add message directly (like admin support)
             setMessages((prev) => {
               const exists = prev.some((msg) => msg && msg.id === data.message!.id);
               if (exists) return prev;
-              
+
               // Add new message and sort
               const updated = [...prev, data.message!];
               return updated.sort(
@@ -568,12 +575,12 @@ export default function SupportChatScreen() {
       const chatData = await getSupportChat();
       setChat(chatData);
       chatIdRef.current = chatData.id;
-      
+
       // Join chat room if socket is connected
       if (socketRef.current?.connected && chatData.id) {
         socketRef.current.emit('support:join-chat', chatData.id);
       }
-      
+
       // Load messages
       await loadMessages(chatData.id);
     } catch (error: any) {
@@ -596,7 +603,7 @@ export default function SupportChatScreen() {
       const sortedMessages = [...messagesData].sort(
         (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
       );
-      
+
       // Keep optimistic messages and merge with loaded messages (like admin support)
       setMessages((prev) => {
         const optimisticMessages = prev.filter((msg) => (msg as any)._uniqueId);
@@ -607,7 +614,7 @@ export default function SupportChatScreen() {
           (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
         );
       });
-      
+
       // Update received IDs - clear and add all loaded messages (like admin support)
       receivedIdsRef.current.clear();
       sortedMessages.forEach((msg) => {
@@ -615,7 +622,7 @@ export default function SupportChatScreen() {
           receivedIdsRef.current.add(msg.id);
         }
       });
-      
+
       // Mark chat as read via socket (like admin support)
       if (socketRef.current?.connected) {
         socketRef.current.emit('support:mark-chat-read', chatId);
@@ -654,8 +661,6 @@ export default function SupportChatScreen() {
 
     const text = inputValue.trim();
     setInputValue('');
-    // Don't set sending to true - we'll use bot typing indicator instead
-    // setSending(true);
 
     // Show bot typing indicator immediately
     setBotTyping(true);
@@ -665,7 +670,7 @@ export default function SupportChatScreen() {
     const optimisticMessage: SupportMessage = {
       id: -1, // Temporary ID
       chat_id: chat?.id || 0,
-      sender_id: 0,
+      sender_id: 0, // Current user
       sender_role: 'student',
       message_type: 'text',
       text: text,
@@ -684,7 +689,8 @@ export default function SupportChatScreen() {
       _uniqueId: optimisticId,
     };
 
-    // Add optimistic message immediately
+    // Add optimistic message immediately with animation
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setMessages((prev) => {
       const updated = [...prev, optimisticMessage];
       return updated.sort(
@@ -692,6 +698,8 @@ export default function SupportChatScreen() {
       );
     });
     scrollToBottom();
+
+    const initialIdsSize = receivedIdsRef.current.size;
 
     try {
       // Set timeout for API call (30 seconds)
@@ -704,69 +712,137 @@ export default function SupportChatScreen() {
         timeoutPromise,
       ]) as any;
 
-      // Remove optimistic message
-      setMessages((prev) => prev.filter((msg) => (msg as any)._uniqueId !== optimisticId));
+      // Update messages in one go to prevent flicker
+      setMessages((prev) => {
+        // Filter out the optimistic message
+        let nextMessages = prev.filter((msg) => (msg as any)._uniqueId !== optimisticId);
 
-      // Add real message from response
-      if (response && response.message && response.message.id) {
-        setMessages((prev) => {
-          const exists = prev.some((msg) => msg && msg.id === response.message.id);
-          if (exists) return prev;
-          const updated = [...prev, response.message];
-          return updated.sort(
-            (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-          );
-        });
-        receivedIdsRef.current.add(response.message.id);
-      }
+        // Add real message from response
+        if (response && response.message && response.message.id) {
+          const exists = nextMessages.some((msg) => msg && msg.id === response.message.id);
+          if (!exists) {
+            nextMessages.push(response.message);
+            receivedIdsRef.current.add(response.message.id);
+          }
+        }
 
-      // Add bot reply if exists
-      if (response.bot_reply && response.bot_reply.id) {
-        // Hide bot typing indicator when bot reply arrives
+        // Add bot reply if exists
+        if (response && response.bot_reply && response.bot_reply.id) {
+          const exists = nextMessages.some((msg) => msg && msg.id === response.bot_reply!.id);
+          if (!exists) {
+            nextMessages.push(response.bot_reply!);
+            receivedIdsRef.current.add(response.bot_reply.id);
+          }
+        }
+
+        return nextMessages.sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+      });
+
+      // Handle bot typing visibility
+      if (response && response.bot_reply) {
         setBotTyping(false);
-        setMessages((prev) => {
-          const exists = prev.some((msg) => msg && msg.id === response.bot_reply!.id);
-          if (exists) return prev;
-          const updated = [...prev, response.bot_reply!];
-          return updated.sort(
-            (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-          );
-        });
-        receivedIdsRef.current.add(response.bot_reply.id);
       } else {
-        // If no bot reply, hide typing indicator after a delay
-        setTimeout(() => {
-          setBotTyping(false);
-        }, 2000);
+        setTimeout(() => setBotTyping(false), 2000);
       }
 
       // Update chat status if changed
-      if (response.message.chat_id && chatIdRef.current !== response.message.chat_id) {
-        const updatedChat = await getSupportChat();
-        setChat(updatedChat);
-        chatIdRef.current = updatedChat.id;
+      if (response?.message?.chat_id && chatIdRef.current !== response.message.chat_id) {
+        // If it's a new chat or ID changed, background refresh chat info
+        getSupportChat().then(updatedChat => {
+          setChat(updatedChat);
+          chatIdRef.current = updatedChat.id;
+        }).catch(err => console.log('Background chat refresh failed', err));
       }
 
       scrollToBottom();
 
-      // Mark as delivered
-      if (socketRef.current && response.message.id) {
+      // Mark as delivered via socket
+      if (socketRef.current && response?.message?.id) {
         socketRef.current.emit('support:mark-delivered', response.message.id);
       }
     } catch (error: any) {
       console.error('Error sending message:', error);
-      
-      // Hide bot typing indicator on error
-      setBotTyping(false);
-      
-      // Remove optimistic message on error
+
+      // Don't kill bot typing immediately, as we might actually be successful
+      // But if it was a network error, maybe stop it. Let's keep it for a sec while we verify.
+
+      // Helper to wait
+      const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+      let verifiedSuccess = false;
+      let foundBotReply = false;
+
+      // Check if we received anything via socket already
+      if (receivedIdsRef.current.size > initialIdsSize) {
+        verifiedSuccess = true;
+      }
+
+      // Smart verification loop - retry 3 times
+      if (!verifiedSuccess && chat?.id) {
+        for (let i = 0; i < 3; i++) {
+          try {
+            await wait(1500 * (i + 1)); // Wait 1.5s, 3s, 4.5s
+
+            const recentMessages = await getChatMessages(chat.id, 10);
+
+            // Check for my message
+            const myMessage = recentMessages.find(m =>
+              m.text === text &&
+              m.sender_role === 'student' &&
+              m.created_at && (new Date(m.created_at).getTime() > Date.now() - 60000)
+            );
+
+            // Check for bot reply (if any recent message is bot/auto_reply)
+            const botReply = recentMessages.find(m =>
+              m.created_at &&
+              (new Date(m.created_at).getTime() > Date.now() - 60000) &&
+              (m.is_auto_reply || m.sender_role === 'admin' || m.message_type === 'auto_reply')
+            );
+
+            if (myMessage) {
+              verifiedSuccess = true;
+              if (botReply) foundBotReply = true;
+
+              // Update messages state
+              setMessages((prev) => {
+                const cleanPrev = prev.filter((msg) => (msg as any)._uniqueId !== optimisticId);
+                const newItems = recentMessages.filter(rm =>
+                  !cleanPrev.some(pm => pm.id === rm.id)
+                );
+
+                if (newItems.length > 0) {
+                  newItems.forEach(item => receivedIdsRef.current.add(item.id));
+                  const updated = [...cleanPrev, ...newItems];
+                  return updated.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+                }
+                return cleanPrev;
+              });
+              scrollToBottom();
+              break; // Found it!
+            }
+          } catch (e) {
+            console.log('Verification attempt failed:', e);
+          }
+        }
+      }
+
+      // Logic after verification attempts
+      setBotTyping(false); // Valid to stop now
+
+      if (verifiedSuccess) {
+        // Just ensure optimistic message is removed (it should be handled above, but safety net)
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setMessages((prev) => prev.filter((msg) => (msg as any)._uniqueId !== optimisticId));
+        return;
+      }
+
+      // If we reach here, we really failed
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setMessages((prev) => prev.filter((msg) => (msg as any)._uniqueId !== optimisticId));
 
-      // Check if message was actually sent (via socket) - if so, don't show error
-      const messageWasReceived = receivedIdsRef.current.size > 0;
-      
-      // Only show error if it's not a timeout and message wasn't received via socket
-      if (error.message !== 'Request timeout' && !messageWasReceived) {
+      if (error.message !== 'Request timeout') {
         if (error.response?.status === 403) {
           const errorData = error.response.data;
           if (errorData.status === 'waiting_for_admin') {
@@ -777,16 +853,17 @@ export default function SupportChatScreen() {
           } else {
             Alert.alert('خطأ', errorData.message || 'فشل إرسال الرسالة');
           }
-        } else if (error.message === 'Request timeout') {
-          // Don't show error for timeout - message might have been sent
-          console.log('Request timeout, but message may have been sent via socket');
         } else {
-          // Only show error if we're sure it failed
+          // Only show generic error if we are relatively sure it failed
           Alert.alert('خطأ', 'فشل إرسال الرسالة. يرجى المحاولة مرة أخرى');
         }
+      } else {
+        // Timeout but verification failed... suspicious. 
+        // But maybe show a softer error? "Connection slow, checking for message..."?
+        // For now, let's treat timeout as error if verification failed.
+        Alert.alert('تنبيه', 'استغرق الإرسال وقتاً طويلاً. يرجى التحقق من اتصالك أو تحديث الصفحة.');
       }
     }
-    // Don't use finally to set sending to false - we're not using it anymore
   };
 
   const handleSelectFAQ = async (faq: FAQ) => {
@@ -895,23 +972,67 @@ export default function SupportChatScreen() {
           isMine ? styles.messageRowMine : styles.messageRowOther,
         ]}
       >
-        <View
-          style={[
-            styles.bubble,
-            isMine
-              ? [styles.myBubble, { backgroundColor: colors.primary }]
-              : [
-                  styles.otherBubble,
-                  {
-                    backgroundColor: isAutoReply
-                      ? colors.surfaceVariant
-                      : colors.cardBackground,
-                    borderColor: colors.cardBorder,
-                  },
-                ],
-          ]}
-        >
-          {!isMine && (
+        {isMine ? (
+          <LinearGradient
+            colors={['#4facfe', '#00f2fe']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[styles.bubble, styles.myBubble, { padding: 0 }]}
+          >
+            <View style={{ padding: 14 }}>
+              {item.text && (
+                <Text style={[styles.messageText, { color: '#FFFFFF' }]}>
+                  {item.text}
+                </Text>
+              )}
+              {item.media_url && (
+                <Image
+                  source={{ uri: item.media_url }}
+                  style={styles.messageImage}
+                  resizeMode="cover"
+                />
+              )}
+              <View style={styles.messageFooter}>
+                <Text style={[styles.messageTime, { color: 'rgba(255,255,255,0.8)' }]}>
+                  {formatTime(item.created_at)}
+                </Text>
+                <MaterialIcons
+                  name={
+                    item.status === 'read'
+                      ? 'done-all'
+                      : item.status === 'delivered'
+                        ? 'done-all'
+                        : 'done'
+                  }
+                  size={14}
+                  color={
+                    item.status === 'read'
+                      ? '#E0F7FA'
+                      : 'rgba(255,255,255,0.7)'
+                  }
+                  style={styles.statusIcon}
+                />
+              </View>
+            </View>
+          </LinearGradient>
+        ) : (
+          <View
+            style={[
+              styles.bubble,
+              styles.otherBubble,
+              {
+                backgroundColor: isAutoReply
+                  ? colors.surfaceVariant
+                  : colors.cardBackground,
+                borderColor: colors.cardBorder,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 3,
+                elevation: 2
+              },
+            ]}
+          >
             <View style={styles.senderNameRow}>
               {isAutoReply && (
                 <View style={[styles.botBadge, { backgroundColor: colors.success + '20' }]}>
@@ -932,57 +1053,25 @@ export default function SupportChatScreen() {
                 {item.sender_name}
               </Text>
             </View>
-          )}
-          {item.text && (
-            <Text
-              style={[
-                styles.messageText,
-                {
-                  color: isMine ? '#FFFFFF' : colors.text,
-                },
-              ]}
-            >
-              {item.text}
-            </Text>
-          )}
-          {item.media_url && (
-            <Image
-              source={{ uri: item.media_url }}
-              style={styles.messageImage}
-              resizeMode="cover"
-            />
-          )}
-          <View style={styles.messageFooter}>
-            <Text
-              style={[
-                styles.messageTime,
-                {
-                  color: isMine ? 'rgba(255,255,255,0.7)' : colors.secondary,
-                },
-              ]}
-            >
-              {formatTime(item.created_at)}
-            </Text>
-            {isMine && (
-              <MaterialIcons
-                name={
-                  item.status === 'read'
-                    ? 'done-all'
-                    : item.status === 'delivered'
-                    ? 'done-all'
-                    : 'done'
-                }
-                size={14}
-                color={
-                  item.status === 'read'
-                    ? '#4FC3F7'
-                    : 'rgba(255,255,255,0.7)'
-                }
-                style={styles.statusIcon}
+            {item.text && (
+              <Text style={[styles.messageText, { color: colors.text }]}>
+                {item.text}
+              </Text>
+            )}
+            {item.media_url && (
+              <Image
+                source={{ uri: item.media_url }}
+                style={styles.messageImage}
+                resizeMode="cover"
               />
             )}
+            <View style={styles.messageFooter}>
+              <Text style={[styles.messageTime, { color: colors.secondary }]}>
+                {formatTime(item.created_at)}
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
       </View>
     );
   };
@@ -1095,90 +1184,90 @@ export default function SupportChatScreen() {
       </View>
 
       {/* Bot Info Collapsible */}
-      {chat && (chat.current_intent || 
+      {chat && (chat.current_intent ||
         (chat.bot_attempts !== undefined && chat.bot_attempts > 0) ||
         chat.escalation_reason ||
         chat.escalated_at) && (
-        <View
-          style={[
-            styles.botInfoContainer,
-            {
-              backgroundColor: colors.surface,
-              borderBottomColor: colors.cardBorder,
-            },
-          ]}
-        >
-          <TouchableOpacity
-            style={styles.collapsibleHeader}
-            onPress={() => setBotInfoCollapsed(!botInfoCollapsed)}
-            activeOpacity={0.7}
+          <View
+            style={[
+              styles.botInfoContainer,
+              {
+                backgroundColor: colors.surface,
+                borderBottomColor: colors.cardBorder,
+              },
+            ]}
           >
-            <View style={styles.collapsibleHeaderContent}>
+            <TouchableOpacity
+              style={styles.collapsibleHeader}
+              onPress={() => setBotInfoCollapsed(!botInfoCollapsed)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.collapsibleHeaderContent}>
+                <MaterialIcons
+                  name="smart-toy"
+                  size={16}
+                  color={colors.primary}
+                />
+                <Text style={[styles.collapsibleHeaderText, { color: colors.text }]}>
+                  معلومات البوت
+                </Text>
+              </View>
               <MaterialIcons
-                name="smart-toy"
-                size={16}
-                color={colors.primary}
+                name={botInfoCollapsed ? 'expand-more' : 'expand-less'}
+                size={20}
+                color={colors.secondary}
               />
-              <Text style={[styles.collapsibleHeaderText, { color: colors.text }]}>
-                معلومات البوت
-              </Text>
-            </View>
-            <MaterialIcons
-              name={botInfoCollapsed ? 'expand-more' : 'expand-less'}
-              size={20}
-              color={colors.secondary}
-            />
-          </TouchableOpacity>
+            </TouchableOpacity>
 
-          {!botInfoCollapsed && (
-            <View style={styles.collapsibleContent}>
-              {chat.current_intent && (
-                <View style={styles.botInfoRow}>
-                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
-                    النية المكتشفة:
-                  </Text>
-                  <Text style={[styles.botInfoValue, { color: colors.text }]}>
-                    {chat.current_intent}
-                  </Text>
-                </View>
-              )}
+            {!botInfoCollapsed && (
+              <View style={styles.collapsibleContent}>
+                {chat.current_intent && (
+                  <View style={styles.botInfoRow}>
+                    <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                      النية المكتشفة:
+                    </Text>
+                    <Text style={[styles.botInfoValue, { color: colors.text }]}>
+                      {chat.current_intent}
+                    </Text>
+                  </View>
+                )}
 
-              {chat.bot_attempts !== undefined && chat.bot_attempts > 0 && (
-                <View style={styles.botInfoRow}>
-                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
-                    محاولات البوت:
-                  </Text>
-                  <Text style={[styles.botInfoValue, { color: colors.text }]}>
-                    {chat.bot_attempts}
-                  </Text>
-                </View>
-              )}
+                {chat.bot_attempts !== undefined && chat.bot_attempts > 0 && (
+                  <View style={styles.botInfoRow}>
+                    <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                      محاولات البوت:
+                    </Text>
+                    <Text style={[styles.botInfoValue, { color: colors.text }]}>
+                      {chat.bot_attempts}
+                    </Text>
+                  </View>
+                )}
 
-              {chat.escalation_reason && (
-                <View style={styles.botInfoRow}>
-                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
-                    سبب التصعيد:
-                  </Text>
-                  <Text style={[styles.botInfoValue, { color: colors.warning }]}>
-                    {chat.escalation_reason}
-                  </Text>
-                </View>
-              )}
+                {chat.escalation_reason && (
+                  <View style={styles.botInfoRow}>
+                    <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                      سبب التصعيد:
+                    </Text>
+                    <Text style={[styles.botInfoValue, { color: colors.warning }]}>
+                      {chat.escalation_reason}
+                    </Text>
+                  </View>
+                )}
 
-              {chat.escalated_at && (
-                <View style={styles.botInfoRow}>
-                  <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
-                    وقت التصعيد:
-                  </Text>
-                  <Text style={[styles.botInfoValue, { color: colors.text }]}>
-                    {formatTime(chat.escalated_at)}
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-        </View>
-      )}
+                {chat.escalated_at && (
+                  <View style={styles.botInfoRow}>
+                    <Text style={[styles.botInfoLabel, { color: colors.secondary }]}>
+                      وقت التصعيد:
+                    </Text>
+                    <Text style={[styles.botInfoValue, { color: colors.text }]}>
+                      {formatTime(chat.escalated_at)}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        )}
 
       {/* FAQs Modal */}
       {showFAQs && (
@@ -1516,7 +1605,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   bubble: {
-    maxWidth: '75%',
+    maxWidth: '80%',
     padding: 14,
     borderRadius: 20,
     shadowColor: '#000',
@@ -1525,7 +1614,8 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   myBubble: {
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 2,
+    overflow: 'hidden',
   },
   otherBubble: {
     borderWidth: 1,
